@@ -1,0 +1,24 @@
+{
+  "name": "@prepromo/bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx watch src/bot.ts",
+    "start": "node dist/bot.js",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@prepromo/database": "workspace:*",
+    "@prepromo/queue": "workspace:*",
+    "@prepromo/telegram": "workspace:*",
+    "bullmq": "^5.34.8",
+    "dotenv": "^16.4.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

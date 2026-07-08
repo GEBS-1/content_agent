@@ -1,0 +1,140 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  EDITOR
+  VIEWER
+}
+
+enum TrendStatus {
+  NEW
+  SCORED
+  USED
+  ARCHIVED
+}
+
+enum DraftStatus {
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  PUBLISHED
+}
+
+enum MediaType {
+  IMAGE_PROMPT
+  VIDEO_PROMPT
+}
+
+enum MediaStatus {
+  PROMPT
+  GENERATING
+  READY
+  FAILED
+}
+
+enum PublishStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+}
+
+model User {
+  id            String         @id @default(uuid())
+  email         String         @unique
+  passwordHash  String         @map("password_hash")
+  name          String
+  role          UserRole       @default(EDITOR)
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  refreshTokens RefreshToken[]
+  reviewedDrafts ContentDraft[] @relation("ReviewedDrafts")
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  tokenHash String   @unique @map("token_hash")
+  userId    String   @map("user_id")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Trend {
+  id           String       @id @default(uuid())
+  headline     String
+  summary      String?
+  sourceUrl    String?      @map("source_url")
+  sourceName   String       @map("source_name")
+  score        Int          @default(0)
+  scoreReason  String?      @map("score_reason") @db.Text
+  status       TrendStatus  @default(NEW)
+  discoveredAt DateTime     @default(now()) @map("discovered_at")
+  contentDrafts ContentDraft[]
+
+  @@unique([headline, sourceName])
+  @@index([status, score])
+  @@map("trends")
+}
+
+model ContentDraft {
+  id          String      @id @default(uuid())
+  trendId     String?     @map("trend_id")
+  trend       Trend?      @relation(fields: [trendId], references: [id], onDelete: SetNull)
+  title       String
+  body        String      @db.Text
+  status      DraftStatus @default(PENDING_REVIEW)
+  reviewedBy  String?     @map("reviewed_by")
+  reviewer    User?       @relation("ReviewedDrafts", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  reviewNote  String?     @map("review_note") @db.Text
+  monetizationPreview String? @map("monetization_preview") @db.Text
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+  mediaAssets MediaAsset[]
+  publishedPost PublishedPost?
+
+  @@index([status, createdAt])
+  @@map("content_drafts")
+}
+
+model MediaAsset {
+  id            String       @id @default(uuid())
+  draftId       String       @map("draft_id")
+  draft         ContentDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  type          MediaType
+  title         String
+  prompt        String       @db.Text
+  status        MediaStatus  @default(PROMPT)
+  filePath      String?      @map("file_path")
+  providerJobId String?      @map("provider_job_id")
+  error         String?      @db.Text
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  @@index([draftId])
+  @@map("media_assets")
+}
+
+model PublishedPost {
+  id          String        @id @default(uuid())
+  draftId     String        @unique @map("draft_id")
+  draft       ContentDraft  @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  vkPostId    Int?          @map("vk_post_id")
+  vkGroupId   String        @map("vk_group_id")
+  status      PublishStatus @default(PENDING)
+  error       String?       @db.Text
+  publishedAt DateTime?     @map("published_at")
+  createdAt   DateTime      @default(now()) @map("created_at")
+
+  @@map("published_posts")
+}

@@ -1,0 +1,20 @@
+# Redis only — use when PostgreSQL already runs locally on port 5432.
+# Start: docker compose -f docker-compose.redis.yml up -d
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: prepromo-redis
+    restart: unless-stopped
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  redis_data:

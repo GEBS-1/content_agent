@@ -1,0 +1,32 @@
+{
+  "name": "prepromo-ai-os",
+  "private": true,
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "dev": "turbo dev",
+    "dev:api": "pnpm --filter @prepromo/api dev",
+    "dev:worker": "pnpm --filter @prepromo/worker dev",
+    "dev:bot": "pnpm --filter @prepromo/bot dev",
+    "dev:dashboard": "pnpm --filter @prepromo/dashboard dev",
+    "build": "turbo build",
+    "test": "turbo test",
+    "lint": "turbo lint",
+    "db:generate": "dotenv -e .env -- pnpm --filter @prepromo/database generate",
+    "db:migrate": "dotenv -e .env -- pnpm --filter @prepromo/database migrate",
+    "db:push": "dotenv -e .env -- pnpm --filter @prepromo/database push",
+    "docker:up": "docker compose -f docker-compose.redis.yml up -d",
+    "docker:up:all": "docker compose up -d",
+    "setup": "powershell -ExecutionPolicy Bypass -File scripts/setup.ps1",
+    "redis:start": "powershell -ExecutionPolicy Bypass -File scripts/start-redis.ps1",
+    "verify": "powershell -ExecutionPolicy Bypass -File scripts/verify-phase2.ps1",
+    "docker:down": "docker compose down"
+  },
+  "devDependencies": {
+    "dotenv-cli": "^8.0.0",
+    "turbo": "^2.3.3",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
