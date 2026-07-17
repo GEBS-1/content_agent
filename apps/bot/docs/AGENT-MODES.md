@@ -1,18 +1,29 @@
 # Telegram bot agent modes
 
-One bot, two modes (session file `apps/bot/data/session.json`):
+Один бот, два режима. Переключение **кнопками** (не только текстом).
 
-| Mode | Switch | Role |
+## Куда нажимать
+
+1. Напиши боту `/start` или `Статус режима`
+2. Внизу чата появится клавиатура:
+   - **Личный помощник**
+   - **Контент-завод**
+   - **Статус режима**
+3. Либо нажми inline-кнопки под сообщением меню
+
+Также можно текстом: `/mode personal` · `/mode factory`
+
+| Mode | Кнопка | Роль |
 |------|--------|------|
-| `factory` (default) | `/mode factory`, «режим завод» | Content plant: drafts / pipeline status |
-| `personal` | `/mode personal`, «режим личный», «работай как помощник» | Work assistant: `web_fetch`, notes |
+| `personal` | Личный помощник | исследования, заметки, разбор ссылок |
+| `factory` (default) | Контент-завод | черновики / пайплайн |
 
 ## Tools
 
 - Shared: `set_agent_mode`, `web_fetch`
 - Personal: `save_note`, `list_notes`
 - Factory: `list_pending_drafts`, `get_pipeline_status`
-- **No** Cursor / `edit_codebase` — research uses `web_fetch` only
+- **No** Cursor / `edit_codebase`
 
 ## Smoke
 

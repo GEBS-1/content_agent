@@ -48,18 +48,36 @@ ${rules}
 
 export function detectModeSwitch(text: string): AgentMode | null {
   const t = text.trim().toLowerCase();
-  if (/^\/mode\s+personal\b/.test(t) || /режим\s+личн/.test(t) || /работай как помощник/.test(t)) {
+  if (
+    /^\/mode\s+personal\b/.test(t) ||
+    /режим\s+личн/.test(t) ||
+    /работай как помощник/.test(t) ||
+    t === 'личный помощник' ||
+    t === 'личный'
+  ) {
     return 'personal';
   }
   if (
     /^\/mode\s+factory\b/.test(t) ||
     /^\/mode\s+завод\b/.test(t) ||
     /режим\s+завод/.test(t) ||
-    /работай как завод/.test(t)
+    /работай как завод/.test(t) ||
+    t === 'контент-завод' ||
+    t === 'завод'
   ) {
     return 'factory';
   }
   return null;
+}
+
+export function isModeStatusRequest(text: string): boolean {
+  const t = text.trim().toLowerCase();
+  return t === 'статус режима' || t === '/mode' || t === '/status';
+}
+
+export function isStartCommand(text: string): boolean {
+  const t = text.trim().toLowerCase();
+  return t === '/start' || t.startsWith('/start ');
 }
 
 export function modeLabel(mode: AgentMode): string {

@@ -18,6 +18,8 @@ async function main(): Promise<void> {
   // 1) phrase detection
   if (detectModeSwitch('/mode personal') !== 'personal') throw new Error('detect personal failed');
   if (detectModeSwitch('режим завод') !== 'factory') throw new Error('detect factory failed');
+  if (detectModeSwitch('Личный помощник') !== 'personal') throw new Error('detect button personal failed');
+  if (detectModeSwitch('Контент-завод') !== 'factory') throw new Error('detect button factory failed');
   asserts.push('detectModeSwitch ok');
 
   // 2) session persistence

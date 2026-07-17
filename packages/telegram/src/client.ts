@@ -3,16 +3,28 @@ export interface TelegramConfig {
   adminChatId: string;
 }
 
-interface InlineKeyboardButton {
+export interface InlineKeyboardButton {
   text: string;
   callback_data: string;
 }
 
+export interface ReplyKeyboardButton {
+  text: string;
+}
+
+export type ReplyMarkup =
+  | { inline_keyboard: InlineKeyboardButton[][] }
+  | {
+      keyboard: ReplyKeyboardButton[][];
+      resize_keyboard?: boolean;
+      is_persistent?: boolean;
+    }
+  | { remove_keyboard: true };
+
 interface SendMessageOptions {
   text: string;
-  replyMarkup?: {
-    inline_keyboard: InlineKeyboardButton[][];
-  };
+  replyMarkup?: ReplyMarkup;
+  parseMode?: 'HTML' | 'Markdown' | undefined;
 }
 
 export class TelegramClient {
@@ -31,19 +43,29 @@ export class TelegramClient {
   }
 
   async sendMessage(options: SendMessageOptions): Promise<number | null> {
+    const body: Record<string, unknown> = {
+      chat_id: this.config.adminChatId,
+      text: options.text,
+      disable_web_page_preview: true,
+      reply_markup: options.replyMarkup,
+    };
+    if (options.parseMode !== undefined) {
+      body.parse_mode = options.parseMode;
+    } else {
+      body.parse_mode = 'HTML';
+    }
+
     const response = await fetch(`${this.apiBase}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: this.config.adminChatId,
-        text: options.text,
-        parse_mode: 'HTML',
-        disable_web_page_preview: true,
-        reply_markup: options.replyMarkup,
-      }),
+      body: JSON.stringify(body),
     });
 
-    const data = (await response.json()) as { ok: boolean; result?: { message_id: number }; description?: string };
+    const data = (await response.json()) as {
+      ok: boolean;
+      result?: { message_id: number };
+      description?: string;
+    };
     if (!data.ok) {
       throw new Error(`Telegram sendMessage failed: ${data.description ?? response.status}`);
     }
@@ -66,7 +88,11 @@ export class TelegramClient {
     const response = await fetch(
       `${this.apiBase}/getUpdates?offset=${offset}&timeout=${timeout}&allowed_updates=${encodeURIComponent(JSON.stringify(['callback_query', 'message']))}`,
     );
-    const data = (await response.json()) as { ok: boolean; result?: TelegramUpdate[]; description?: string };
+    const data = (await response.json()) as {
+      ok: boolean;
+      result?: TelegramUpdate[];
+      description?: string;
+    };
     if (!data.ok) {
       throw new Error(`Telegram getUpdates failed: ${data.description ?? response.status}`);
     }
@@ -93,4 +119,27 @@ export function escapeHtml(text: string): string {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+/** Persistent bottom keyboard — tap to switch modes. */
+export function modeReplyKeyboard(): ReplyMarkup {
+  return {
+    keyboard: [
+      [{ text: 'Личный помощник' }, { text: 'Контент-завод' }],
+      [{ text: 'Статус режима' }],
+    ],
+    resize_keyboard: true,
+    is_persistent: true,
+  };
+}
+
+export function modeInlineKeyboard(): ReplyMarkup {
+  return {
+    inline_keyboard: [
+      [
+        { text: 'Личный помощник', callback_data: 'mode:personal' },
+        { text: 'Контент-завод', callback_data: 'mode:factory' },
+      ],
+    ],
+  };
 }

@@ -8,8 +8,16 @@ import {
   enqueueNextTopic,
   enqueueRewriteDraft,
 } from '@prepromo/queue';
-import { DraftNotifier, escapeHtml, TelegramClient } from '@prepromo/telegram';
+import {
+  DraftNotifier,
+  escapeHtml,
+  modeInlineKeyboard,
+  modeReplyKeyboard,
+  TelegramClient,
+} from '@prepromo/telegram';
+import { isModeStatusRequest, isStartCommand, modeLabel } from './agent/prompts.js';
 import { runAgentTurn } from './agent/loop.js';
+import { loadSession, saveSession } from './agent/session.js';
 import type { AgentMode } from './agent/types.js';
 
 config({ path: resolve(process.cwd(), '../../.env') });
@@ -32,7 +40,7 @@ const queue = createContentPipelineQueue(connection);
 let offset = 0;
 let agentBusy = false;
 
-console.log('[Bot] Telegram bot started (long polling + agent modes)');
+console.log('[Bot] Telegram bot started (long polling + agent modes + keyboards)');
 
 function chunkText(text: string, max = 3500): string[] {
   if (text.length <= max) return [text];
@@ -45,10 +53,40 @@ function chunkText(text: string, max = 3500): string[] {
   return out;
 }
 
-async function sendAgentReply(text: string): Promise<void> {
-  for (const part of chunkText(text)) {
-    await telegram.sendMessage({ text: escapeHtml(part) });
+async function sendAgentReply(text: string, withModeKeyboard = false): Promise<void> {
+  const parts = chunkText(text);
+  for (let i = 0; i < parts.length; i++) {
+    const isLast = i === parts.length - 1;
+    await telegram.sendMessage({
+      text: escapeHtml(parts[i]!),
+      replyMarkup: withModeKeyboard && isLast ? modeReplyKeyboard() : undefined,
+    });
   }
+}
+
+async function sendModeMenu(current: AgentMode): Promise<void> {
+  const label = modeLabel(current);
+  await telegram.sendMessage({
+    text:
+      `Текущий режим: <b>${escapeHtml(label)}</b>\n\n` +
+      `Нажми кнопку внизу экрана или одну из этих:\n` +
+      `• Личный помощник — исследования, заметки, разбор ссылок\n` +
+      `• Контент-завод — черновики и пайплайн\n\n` +
+      `Или напиши /mode personal · /mode factory`,
+    replyMarkup: modeInlineKeyboard(),
+  });
+  // Also attach persistent reply keyboard
+  await telegram.sendMessage({
+    text: 'Клавиатура режимов закреплена внизу чата.',
+    replyMarkup: modeReplyKeyboard(),
+  });
+}
+
+async function applyMode(mode: AgentMode): Promise<string> {
+  const session = await loadSession();
+  session.agentMode = mode;
+  await saveSession(session);
+  return `Режим: ${modeLabel(mode)}`;
 }
 
 async function handleApprove(draftId: string, callbackQueryId: string): Promise<void> {
@@ -119,6 +157,13 @@ async function handleNextTopic(draftId: string, callbackQueryId: string): Promis
 
 async function handleTextMessage(chatId: string, text: string): Promise<void> {
   if (chatId !== adminChatId) return;
+
+  if (isStartCommand(text) || isModeStatusRequest(text)) {
+    const session = await loadSession();
+    await sendModeMenu(session.agentMode);
+    return;
+  }
+
   if (agentBusy) {
     await sendAgentReply('Ещё обрабатываю предыдущий запрос…');
     return;
@@ -133,7 +178,8 @@ async function handleTextMessage(chatId: string, text: string): Promise<void> {
       },
     });
     console.log(`[Bot] agent steps: ${result.steps.join(', ') || 'none'} mode=${result.session.agentMode}`);
-    await sendAgentReply(result.reply);
+    const isModeOnly = result.steps.includes('mode_switch');
+    await sendAgentReply(result.reply, isModeOnly);
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     console.error('[Bot] Agent error:', msg);
@@ -171,21 +217,29 @@ async function poll(): Promise<void> {
         if (colonIdx === -1) continue;
 
         const action = callback.data.slice(0, colonIdx);
-        const draftId = callback.data.slice(colonIdx + 1);
-        if (!draftId) continue;
+        const value = callback.data.slice(colonIdx + 1);
+        if (!value) continue;
+
+        if (action === 'mode') {
+          const mode: AgentMode = value === 'personal' ? 'personal' : 'factory';
+          const confirm = await applyMode(mode);
+          await telegram.answerCallback(callback.id, confirm);
+          await sendAgentReply(confirm, true);
+          continue;
+        }
 
         switch (action) {
           case 'approve':
-            await handleApprove(draftId, callback.id);
+            await handleApprove(value, callback.id);
             break;
           case 'reject':
-            await handleReject(draftId, callback.id);
+            await handleReject(value, callback.id);
             break;
           case 'rewrite':
-            await handleRewrite(draftId, callback.id);
+            await handleRewrite(value, callback.id);
             break;
           case 'next_topic':
-            await handleNextTopic(draftId, callback.id);
+            await handleNextTopic(value, callback.id);
             break;
         }
       }
