@@ -31,6 +31,26 @@ services:
       timeout: 5s
       retries: 5
 
+  bot:
+    build:
+      context: .
+      dockerfile: apps/bot/Dockerfile
+    container_name: prepromo-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      REDIS_URL: redis://redis:6379
+      DATABASE_URL: postgresql://prepromo:prepromo@postgres:5432/prepromo_ai_os
+    volumes:
+      - bot_data:/app/apps/bot/data
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
 volumes:
   postgres_data:
   redis_data:
+  bot_data:

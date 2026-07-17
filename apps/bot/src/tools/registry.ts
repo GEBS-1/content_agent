@@ -1,6 +1,16 @@
 import { prisma } from '@prepromo/database';
 import { listNotes, saveNote } from './notes.js';
 import { fetchPublicPage } from './web-fetch.js';
+import {
+  rememberFact,
+  updateUserProfile,
+  searchArchive,
+  readMemoryFile,
+  readUserFile,
+  writeMemoryFile,
+  MEMORY_MAX_CHARS,
+  USER_MAX_CHARS,
+} from '../agent/memory.js';
 import type { AgentMode, ToolContext, ToolDefinition, ToolResult } from '../agent/types.js';
 
 function ok(summary: string, data?: Record<string, unknown>): ToolResult {
@@ -29,6 +39,103 @@ const TOOLS: ToolDefinition[] = [
       ctx.session.agentMode = mode;
       if (ctx.onModeChanged) await ctx.onModeChanged(mode);
       return ok(`Режим: ${mode === 'personal' ? 'личный' : 'завод'}`, { mode });
+    },
+  },
+  {
+    name: 'remember',
+    description:
+      'Записать устойчивый факт в долгосрочную MEMORY.md (проект, решения, договорённости). Лимит ~2200 символов.',
+    parameters: {
+      type: 'object',
+      properties: { fact: { type: 'string' } },
+      required: ['fact'],
+    },
+    modes: ['factory', 'personal'],
+    async execute(args) {
+      const fact = typeof args.fact === 'string' ? args.fact.trim() : '';
+      if (!fact) return fail('Пустой fact');
+      try {
+        const r = await rememberFact(fact);
+        return ok(
+          `Запомнил в MEMORY.md (${r.chars}/${MEMORY_MAX_CHARS} симв.)${r.truncated ? ' [обрезано]' : ''}`,
+        );
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : String(error));
+      }
+    },
+  },
+  {
+    name: 'update_memory',
+    description: 'Полностью перезаписать MEMORY.md (будь краток, лимит ~2200).',
+    parameters: {
+      type: 'object',
+      properties: { content: { type: 'string' } },
+      required: ['content'],
+    },
+    modes: ['factory', 'personal'],
+    async execute(args) {
+      const content = typeof args.content === 'string' ? args.content : '';
+      if (!content.trim()) return fail('Пустой content');
+      const r = await writeMemoryFile(content);
+      return ok(`MEMORY.md обновлён (${r.chars}/${MEMORY_MAX_CHARS})${r.truncated ? ' [обрезано]' : ''}`);
+    },
+  },
+  {
+    name: 'update_user_profile',
+    description: 'Добавить предпочтение/факт о пользователе в USER.md (стиль, имя, привычки). Лимит ~1375.',
+    parameters: {
+      type: 'object',
+      properties: { patch: { type: 'string' } },
+      required: ['patch'],
+    },
+    modes: ['factory', 'personal'],
+    async execute(args) {
+      const patch = typeof args.patch === 'string' ? args.patch.trim() : '';
+      if (!patch) return fail('Пустой patch');
+      try {
+        const r = await updateUserProfile(patch);
+        return ok(`USER.md обновлён (${r.chars}/${USER_MAX_CHARS})${r.truncated ? ' [обрезано]' : ''}`);
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : String(error));
+      }
+    },
+  },
+  {
+    name: 'show_memory',
+    description: 'Показать текущие MEMORY.md и USER.md.',
+    parameters: { type: 'object', properties: {}, required: [] },
+    modes: ['factory', 'personal'],
+    async execute() {
+      const [memory, user] = await Promise.all([readMemoryFile(), readUserFile()]);
+      return ok(`=== MEMORY.md ===\n${memory}\n=== USER.md ===\n${user}`);
+    },
+  },
+  {
+    name: 'search_history',
+    description: 'Поиск по архиву прошлых сообщений (долгосрочный лог диалога).',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        limit: { type: 'number' },
+      },
+      required: ['query'],
+    },
+    modes: ['factory', 'personal'],
+    async execute(args) {
+      const query = typeof args.query === 'string' ? args.query.trim() : '';
+      if (!query) return fail('Пустой query');
+      const limit = typeof args.limit === 'number' ? args.limit : 8;
+      const hits = await searchArchive(query, limit);
+      if (!hits.length) return ok('Ничего не найдено в архиве.');
+      return ok(
+        hits
+          .map(
+            (h, i) =>
+              `${i + 1}. [${h.ts}] ${h.role}: ${h.content.slice(0, 280)}${h.content.length > 280 ? '…' : ''}`,
+          )
+          .join('\n\n'),
+      );
     },
   },
   {

@@ -1,5 +1,6 @@
 import type { AgentMode, SessionState } from './types.js';
 import { toolsPromptBlock } from '../tools/registry.js';
+import { loadMemoryBlock } from './memory.js';
 
 const FACTORY_RULES = `
 FACTORY MODE (content plant):
@@ -8,32 +9,38 @@ FACTORY MODE (content plant):
 - Short feedback about drafts stays in factory; do not invent Ozon products that are not in the system.
 - Never claim Cursor/cloud IDE access. You have tools listed below only.
 - If a tool fails, say what failed and the next concrete action.
+- Stable facts about the project → remember / update_memory.
 `;
 
 const PERSONAL_RULES = `
 PERSONAL MODE (work assistant):
 - Focus: research, plans, notes, channel/page analysis, day-to-day work help.
-- Prefer tools: web_fetch, save_note, list_notes, set_agent_mode.
+- Prefer tools: web_fetch, save_note, list_notes, remember, update_user_profile, search_history, set_agent_mode.
 - NEVER call or invent Cursor Cloud / edit_codebase / IDE access. Analyze links with web_fetch.
 - Do not pretend you lack access when web_fetch is available — use it.
+- When the user states a lasting preference or fact ("зови меня…", "всегда коротко", "наш бренд…") — call remember or update_user_profile.
+- Before answering about past work, use search_history if unsure.
 - If a tool fails, explain the failure and answer with what you still know.
 - Keep answers practical and concise in Russian unless the user asks otherwise.
 `;
 
-export function buildSystemPrompt(session: SessionState, date: string): string {
+export async function buildSystemPrompt(session: SessionState, date: string): Promise<string> {
   const mode = session.agentMode;
   const role =
     mode === 'personal'
-      ? 'Ты личный рабочий ассистент PREPROMO (режим personal).'
-      : 'Ты PREPROMO — ассистент контент-завода (режим factory).';
+      ? 'Ты личный рабочий ассистент PREPROMO (режим personal) с долгосрочной памятью.'
+      : 'Ты PREPROMO — ассистент контент-завода (режим factory) с долгосрочной памятью.';
 
   const rules = mode === 'personal' ? PERSONAL_RULES : FACTORY_RULES;
+  const memoryBlock = await loadMemoryBlock();
 
   return `${role}
 
 Контекст:
 - дата: ${date}
 - agentMode: ${mode}
+
+${memoryBlock}
 
 Инструменты (вызывай через status=tool):
 ${toolsPromptBlock(mode)}

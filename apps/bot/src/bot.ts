@@ -2,13 +2,6 @@ import { config } from 'dotenv';
 import { resolve } from 'node:path';
 import { prisma } from '@prepromo/database';
 import {
-  createContentPipelineQueue,
-  createRedisConnection,
-  enqueueGenerateMedia,
-  enqueueNextTopic,
-  enqueueRewriteDraft,
-} from '@prepromo/queue';
-import {
   DraftNotifier,
   escapeHtml,
   modeInlineKeyboard,
@@ -26,6 +19,7 @@ config({ path: resolve(process.cwd(), '.env') });
 const botToken = process.env.TELEGRAM_BOT_TOKEN ?? '';
 const adminChatId = process.env.TELEGRAM_ADMIN_CHAT_ID ?? '';
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
+const standalone = process.env.BOT_STANDALONE === '1' || process.env.BOT_STANDALONE === 'true';
 
 if (!botToken || !adminChatId) {
   console.error('[Bot] TELEGRAM_BOT_TOKEN and TELEGRAM_ADMIN_CHAT_ID are required');
@@ -34,13 +28,31 @@ if (!botToken || !adminChatId) {
 
 const telegram = new TelegramClient({ botToken, adminChatId });
 const notifier = new DraftNotifier(telegram);
-const connection = createRedisConnection(redisUrl);
-const queue = createContentPipelineQueue(connection);
+
+type QueueBundle = {
+  queue: import('bullmq').Queue;
+};
+
+let queueBundle: QueueBundle | null = null;
+
+async function getQueue(): Promise<QueueBundle> {
+  if (queueBundle) return queueBundle;
+  if (standalone) {
+    throw new Error('BOT_STANDALONE=1: очередь черновиков отключена. Выключи standalone для approve/rewrite.');
+  }
+  const { createContentPipelineQueue, createRedisConnection } = await import('@prepromo/queue');
+  const connection = createRedisConnection(redisUrl);
+  const queue = createContentPipelineQueue(connection);
+  queueBundle = { queue };
+  return queueBundle;
+}
 
 let offset = 0;
 let agentBusy = false;
 
-console.log('[Bot] Telegram bot started (long polling + agent modes + keyboards)');
+console.log(
+  `[Bot] started (modes + long-term memory${standalone ? ', STANDALONE no-redis' : ', redis pipeline'})`,
+);
 
 function chunkText(text: string, max = 3500): string[] {
   if (text.length <= max) return [text];
@@ -70,12 +82,12 @@ async function sendModeMenu(current: AgentMode): Promise<void> {
     text:
       `Текущий режим: <b>${escapeHtml(label)}</b>\n\n` +
       `Нажми кнопку внизу экрана или одну из этих:\n` +
-      `• Личный помощник — исследования, заметки, разбор ссылок\n` +
+      `• Личный помощник — исследования, заметки, память, разбор ссылок\n` +
       `• Контент-завод — черновики и пайплайн\n\n` +
+      `Память: «запомни …» / «всегда отвечай …»\n` +
       `Или напиши /mode personal · /mode factory`,
     replyMarkup: modeInlineKeyboard(),
   });
-  // Also attach persistent reply keyboard
   await telegram.sendMessage({
     text: 'Клавиатура режимов закреплена внизу чата.',
     replyMarkup: modeReplyKeyboard(),
@@ -95,20 +107,25 @@ async function handleApprove(draftId: string, callbackQueryId: string): Promise<
     await telegram.answerCallback(callbackQueryId, 'Черновик не найден');
     return;
   }
-
   if (draft.status !== 'PENDING_REVIEW') {
     await telegram.answerCallback(callbackQueryId, `Статус: ${draft.status}`);
     return;
   }
-
   await prisma.contentDraft.update({
     where: { id: draftId },
     data: { status: 'APPROVED', reviewNote: 'Approved via Telegram' },
   });
-
-  await enqueueGenerateMedia(queue, 'telegram', draftId);
-  await telegram.answerCallback(callbackQueryId, 'Одобрено! Генерирую видео…');
-  await notifier.notifyMediaRendering(draftId);
+  try {
+    const { queue } = await getQueue();
+    const { enqueueGenerateMedia } = await import('@prepromo/queue');
+    await enqueueGenerateMedia(queue, 'telegram', draftId);
+    await telegram.answerCallback(callbackQueryId, 'Одобрено! Генерирую видео…');
+    await notifier.notifyMediaRendering(draftId);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    await telegram.answerCallback(callbackQueryId, 'Одобрено, но очередь недоступна');
+    await sendAgentReply(`Черновик одобрен, но media queue: ${msg}`);
+  }
 }
 
 async function handleReject(draftId: string, callbackQueryId: string): Promise<void> {
@@ -117,17 +134,14 @@ async function handleReject(draftId: string, callbackQueryId: string): Promise<v
     await telegram.answerCallback(callbackQueryId, 'Черновик не найден');
     return;
   }
-
   if (draft.status !== 'PENDING_REVIEW') {
     await telegram.answerCallback(callbackQueryId, `Статус: ${draft.status}`);
     return;
   }
-
   await prisma.contentDraft.update({
     where: { id: draftId },
     data: { status: 'REJECTED', reviewNote: 'Rejected via Telegram' },
   });
-
   await telegram.answerCallback(callbackQueryId, 'Отклонено');
 }
 
@@ -137,10 +151,17 @@ async function handleRewrite(draftId: string, callbackQueryId: string): Promise<
     await telegram.answerCallback(callbackQueryId, 'Нельзя переписать этот черновик');
     return;
   }
-
-  await enqueueRewriteDraft(queue, draftId, 'telegram');
-  await telegram.answerCallback(callbackQueryId, 'Переписываю…');
-  await notifier.notifyRewriteQueued(draftId);
+  try {
+    const { queue } = await getQueue();
+    const { enqueueRewriteDraft } = await import('@prepromo/queue');
+    await enqueueRewriteDraft(queue, draftId, 'telegram');
+    await telegram.answerCallback(callbackQueryId, 'Переписываю…');
+    await notifier.notifyRewriteQueued(draftId);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    await telegram.answerCallback(callbackQueryId, 'Очередь недоступна');
+    await sendAgentReply(`rewrite failed: ${msg}`);
+  }
 }
 
 async function handleNextTopic(draftId: string, callbackQueryId: string): Promise<void> {
@@ -149,10 +170,17 @@ async function handleNextTopic(draftId: string, callbackQueryId: string): Promis
     await telegram.answerCallback(callbackQueryId, 'Нельзя сменить тему для этого черновика');
     return;
   }
-
-  await enqueueNextTopic(queue, draftId, 'telegram');
-  await telegram.answerCallback(callbackQueryId, 'Ищу другую тему…');
-  await notifier.notifyNextTopicQueued();
+  try {
+    const { queue } = await getQueue();
+    const { enqueueNextTopic } = await import('@prepromo/queue');
+    await enqueueNextTopic(queue, draftId, 'telegram');
+    await telegram.answerCallback(callbackQueryId, 'Ищу другую тему…');
+    await notifier.notifyNextTopicQueued();
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    await telegram.answerCallback(callbackQueryId, 'Очередь недоступна');
+    await sendAgentReply(`next_topic failed: ${msg}`);
+  }
 }
 
 async function handleTextMessage(chatId: string, text: string): Promise<void> {
@@ -199,8 +227,7 @@ async function poll(): Promise<void> {
 
         const message = update.message;
         if (message?.text) {
-          const chatId = String(message.chat.id);
-          await handleTextMessage(chatId, message.text);
+          await handleTextMessage(String(message.chat.id), message.text);
           continue;
         }
 
