@@ -8,7 +8,9 @@ import {
   enqueueNextTopic,
   enqueueRewriteDraft,
 } from '@prepromo/queue';
-import { DraftNotifier, TelegramClient } from '@prepromo/telegram';
+import { DraftNotifier, escapeHtml, TelegramClient } from '@prepromo/telegram';
+import { runAgentTurn } from './agent/loop.js';
+import type { AgentMode } from './agent/types.js';
 
 config({ path: resolve(process.cwd(), '../../.env') });
 config({ path: resolve(process.cwd(), '.env') });
@@ -28,8 +30,26 @@ const connection = createRedisConnection(redisUrl);
 const queue = createContentPipelineQueue(connection);
 
 let offset = 0;
+let agentBusy = false;
 
-console.log('[Bot] Telegram bot started (long polling)');
+console.log('[Bot] Telegram bot started (long polling + agent modes)');
+
+function chunkText(text: string, max = 3500): string[] {
+  if (text.length <= max) return [text];
+  const out: string[] = [];
+  let rest = text;
+  while (rest.length > 0) {
+    out.push(rest.slice(0, max));
+    rest = rest.slice(max);
+  }
+  return out;
+}
+
+async function sendAgentReply(text: string): Promise<void> {
+  for (const part of chunkText(text)) {
+    await telegram.sendMessage({ text: escapeHtml(part) });
+  }
+}
 
 async function handleApprove(draftId: string, callbackQueryId: string): Promise<void> {
   const draft = await prisma.contentDraft.findUnique({ where: { id: draftId } });
@@ -97,6 +117,32 @@ async function handleNextTopic(draftId: string, callbackQueryId: string): Promis
   await notifier.notifyNextTopicQueued();
 }
 
+async function handleTextMessage(chatId: string, text: string): Promise<void> {
+  if (chatId !== adminChatId) return;
+  if (agentBusy) {
+    await sendAgentReply('Ещё обрабатываю предыдущий запрос…');
+    return;
+  }
+  agentBusy = true;
+  try {
+    const result = await runAgentTurn({
+      userText: text,
+      chatId,
+      onModeChanged: async (mode: AgentMode) => {
+        console.log(`[Bot] agentMode → ${mode}`);
+      },
+    });
+    console.log(`[Bot] agent steps: ${result.steps.join(', ') || 'none'} mode=${result.session.agentMode}`);
+    await sendAgentReply(result.reply);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    console.error('[Bot] Agent error:', msg);
+    await sendAgentReply(`Ошибка агента: ${msg}`);
+  } finally {
+    agentBusy = false;
+  }
+}
+
 async function poll(): Promise<void> {
   while (true) {
     try {
@@ -104,6 +150,13 @@ async function poll(): Promise<void> {
 
       for (const update of updates) {
         offset = update.update_id + 1;
+
+        const message = update.message;
+        if (message?.text) {
+          const chatId = String(message.chat.id);
+          await handleTextMessage(chatId, message.text);
+          continue;
+        }
 
         const callback = update.callback_query;
         if (!callback?.data) continue;

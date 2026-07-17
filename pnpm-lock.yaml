@@ -177,12 +177,18 @@ importers:
 
   apps/bot:
     dependencies:
+      '@prepromo/ai-core':
+        specifier: workspace:*
+        version: link:../../packages/ai-core
       '@prepromo/database':
         specifier: workspace:*
         version: link:../../packages/database
       '@prepromo/queue':
         specifier: workspace:*
         version: link:../../packages/queue
+      '@prepromo/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@prepromo/telegram':
         specifier: workspace:*
         version: link:../../packages/telegram
