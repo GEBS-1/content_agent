@@ -1,3 +1,6 @@
+import fetch from 'node-fetch';
+import { SocksProxyAgent } from 'socks-proxy-agent';
+
 export interface TelegramConfig {
   botToken: string;
   adminChatId: string;
@@ -27,6 +30,25 @@ interface SendMessageOptions {
   parseMode?: 'HTML' | 'Markdown' | undefined;
 }
 
+function getProxyUrl(): string | undefined {
+  const raw = process.env.TELEGRAM_PROXY_URL?.trim() || process.env.HTTPS_PROXY?.trim();
+  if (!raw) return undefined;
+  return raw.replace(/^socks5:\/\/IP:/, 'socks5://');
+}
+
+let cachedAgent: SocksProxyAgent | undefined;
+
+function getAgent(): SocksProxyAgent | undefined {
+  const url = getProxyUrl();
+  if (!url) return undefined;
+  if (!cachedAgent) {
+    cachedAgent = new SocksProxyAgent(url);
+    const safe = url.replace(/:[^:@]+@/, ':***@');
+    console.log(`[telegram] Proxy: ${safe}`);
+  }
+  return cachedAgent;
+}
+
 export class TelegramClient {
   private readonly apiBase: string;
 
@@ -42,6 +64,18 @@ export class TelegramClient {
     return this.config.adminChatId;
   }
 
+  private async apiFetch(url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) {
+    const agent = getAgent();
+    const response = await fetch(url, {
+      method: init?.method,
+      headers: init?.headers,
+      body: init?.body,
+      agent,
+      timeout: 120_000,
+    } as Parameters<typeof fetch>[1]);
+    return response;
+  }
+
   async sendMessage(options: SendMessageOptions): Promise<number | null> {
     const body: Record<string, unknown> = {
       chat_id: this.config.adminChatId,
@@ -55,7 +89,7 @@ export class TelegramClient {
       body.parse_mode = 'HTML';
     }
 
-    const response = await fetch(`${this.apiBase}/sendMessage`, {
+    const response = await this.apiFetch(`${this.apiBase}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -73,7 +107,7 @@ export class TelegramClient {
   }
 
   async answerCallback(callbackQueryId: string, text: string): Promise<void> {
-    await fetch(`${this.apiBase}/answerCallbackQuery`, {
+    await this.apiFetch(`${this.apiBase}/answerCallbackQuery`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -85,7 +119,7 @@ export class TelegramClient {
   }
 
   async getUpdates(offset: number, timeout = 30): Promise<TelegramUpdate[]> {
-    const response = await fetch(
+    const response = await this.apiFetch(
       `${this.apiBase}/getUpdates?offset=${offset}&timeout=${timeout}&allowed_updates=${encodeURIComponent(JSON.stringify(['callback_query', 'message']))}`,
     );
     const data = (await response.json()) as {

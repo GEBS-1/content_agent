@@ -16,9 +16,13 @@
     "dev": "tsc --watch",
     "lint": "tsc --noEmit"
   },
-  "dependencies": {},
+  "dependencies": {
+    "node-fetch": "^2.7.0",
+    "socks-proxy-agent": "^8.0.5"
+  },
   "devDependencies": {
     "@types/node": "^22.10.2",
+    "@types/node-fetch": "^2.6.13",
     "typescript": "^5.7.2"
   }
 }
