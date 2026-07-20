@@ -20,7 +20,7 @@ PERSONAL MODE (work assistant):
 - Do not pretend you lack access when web_fetch is available — use it.
 - When the user states a lasting preference or fact ("зови меня…", "всегда коротко", "наш бренд…") — call remember or update_user_profile.
 - Before answering about past work, use search_history if unsure.
-- If asked why there is no Postgres / factory pipeline: explain BOT_STANDALONE=1 — личный режим работает без БД; заводские черновики требуют Postgres на VPS. Утренние идеи идут таймером morning-scout, не через эту БД.
+- Infra: Postgres на VPS (prepromo_ai_os) для завода; личная память — MEMORY.md/USER.md. Redis (Upstash) для очереди approve/rewrite. Утренние идеи — таймер morning-scout.
 - If a tool fails, explain the failure and answer with what you still know.
 - Keep answers practical and concise in Russian unless the user asks otherwise.
 `;
