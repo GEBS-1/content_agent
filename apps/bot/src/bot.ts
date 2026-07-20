@@ -192,6 +192,19 @@ async function handleTextMessage(chatId: string, text: string): Promise<void> {
     return;
   }
 
+  // Reply-keyboard mode buttons → apply immediately (do not ask the LLM what "завод" means)
+  const trimmed = text.trim().toLowerCase();
+  if (trimmed === 'личный помощник' || trimmed === 'личный') {
+    const confirm = await applyMode('personal');
+    await sendAgentReply(confirm, true);
+    return;
+  }
+  if (trimmed === 'контент-завод' || trimmed === 'завод') {
+    const confirm = await applyMode('factory');
+    await sendAgentReply(confirm, true);
+    return;
+  }
+
   if (agentBusy) {
     await sendAgentReply('Ещё обрабатываю предыдущий запрос…');
     return;

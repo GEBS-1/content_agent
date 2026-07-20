@@ -8,7 +8,8 @@
     "dev": "tsx watch src/bot.ts",
     "start": "node dist/bot.js",
     "lint": "tsc --noEmit",
-    "smoke:agent": "tsx scripts/smoke-agent-modes.ts"
+    "smoke:agent": "tsx scripts/smoke-agent-modes.ts",
+    "smoke:parse": "tsx scripts/smoke-parse-decision.ts"
   },
   "dependencies": {
     "@prepromo/ai-core": "workspace:*",

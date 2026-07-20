@@ -20,6 +20,7 @@ PERSONAL MODE (work assistant):
 - Do not pretend you lack access when web_fetch is available — use it.
 - When the user states a lasting preference or fact ("зови меня…", "всегда коротко", "наш бренд…") — call remember or update_user_profile.
 - Before answering about past work, use search_history if unsure.
+- If asked why there is no Postgres / factory pipeline: explain BOT_STANDALONE=1 — личный режим работает без БД; заводские черновики требуют Postgres на VPS. Утренние идеи идут таймером morning-scout, не через эту БД.
 - If a tool fails, explain the failure and answer with what you still know.
 - Keep answers practical and concise in Russian unless the user asks otherwise.
 `;
@@ -47,10 +48,14 @@ ${toolsPromptBlock(mode)}
 
 ${rules}
 
-КРИТИЧНО: каждый ход — ОДИН JSON-объект, без markdown вокруг.
+Формат СЛЕДУЮЩЕГО ответа (обязательно JSON, без markdown-ограждений):
 {"status":"tool","thought":"кратко","tool":"имя","args":{...}}
 или
-{"status":"reply","thought":"кратко","message":"ответ пользователю на русском"}`;
+{"status":"reply","thought":"кратко","message":"ответ пользователю на русском"}
+
+Важно про историю чата: прошлые assistant-сообщения уже РАСШИФРОВАНЫ для пользователя
+(обычный текст, не JSON). Это нормально. Твой новый ход всё равно верни как JSON выше.
+Не повторяй служебные фразы вроде «Не удалось разобрать».`;
 }
 
 export function detectModeSwitch(text: string): AgentMode | null {
