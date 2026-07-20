@@ -42,7 +42,7 @@ export interface ToolContext {
 
 export function defaultSession(): SessionState {
   return {
-    agentMode: 'factory',
+    agentMode: 'personal',
     agentMessages: [],
     updatedAt: new Date().toISOString(),
   };

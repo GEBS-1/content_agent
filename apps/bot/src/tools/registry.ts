@@ -228,7 +228,9 @@ const TOOLS: ToolDefinition[] = [
         );
       } catch (error) {
         return fail(
-          `Не удалось прочитать черновики: ${error instanceof Error ? error.message : String(error)}`,
+          `Черновики недоступны: Postgres на сервере не запущен. ` +
+            `Переключись на «Личный помощник». ` +
+            `${error instanceof Error ? error.message : String(error)}`,
         );
       }
     },
@@ -248,7 +250,9 @@ const TOOLS: ToolDefinition[] = [
         return ok(groups.map((g) => `${g.status}: ${g._count._all}`).join('\n'));
       } catch (error) {
         return fail(
-          `Статус недоступен: ${error instanceof Error ? error.message : String(error)}`,
+          `Контент-пайплайн без Postgres (localhost:5432 не запущен). ` +
+            `Для идей/исследований — «Личный помощник». Утренний Trend Scout идёт отдельным таймером. ` +
+            `Технически: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     },
