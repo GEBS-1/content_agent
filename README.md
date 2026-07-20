@@ -2,6 +2,8 @@
 
 Production-ready AI media platform: trend discovery, content generation, VK publishing, analytics.
 
+> **Windows / content-ferm:** Cloud Agent не пишет на `D:\`. Чтобы файлы и `.env` жили у тебя постоянно — см. [docs/LOCAL_WINDOWS_SETUP.md](docs/LOCAL_WINDOWS_SETUP.md) или запусти `scripts/sync-into-content-ferm.ps1` → путь `D:\Python\Github\content-ferm\content_agent`.
+
 ## Quick Start
 
 ### Prerequisites
