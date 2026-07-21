@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { RouterAIAudioClient } from '@prepromo/ai-core';
 import { getTelegramRuntime } from './runtime.js';
 import { transcribeWithChunking } from './audio-chunk.js';
+import { writeTranscriptionDocx } from './docx-export.js';
 
 function stamp(): string {
   return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -32,6 +33,7 @@ export interface ProcessAudioResult {
   dir: string;
   transcriptPath: string;
   reportPath: string;
+  docxPath: string;
   transcript: string;
   report: string;
 }
@@ -100,5 +102,20 @@ export async function processAudioPipeline(input: ProcessAudioInput): Promise<Pr
     caption: `Отчёт (${input.sourceLabel})`,
   });
 
-  return { dir, transcriptPath, reportPath, transcript, report };
+  const docxPath = join(dir, 'transcription.docx');
+  await writeTranscriptionDocx({
+    outputPath: docxPath,
+    sourceLabel: input.sourceLabel,
+    transcript,
+    report,
+    sttModel,
+    summaryModel: process.env.ROUTERAI_SUMMARY_MODEL ?? 'openai/gpt-4o-mini',
+  });
+
+  await telegram.sendDocument({
+    filePath: docxPath,
+    caption: `Итог DOCX (${input.sourceLabel})`,
+  });
+
+  return { dir, transcriptPath, reportPath, docxPath, transcript, report };
 }

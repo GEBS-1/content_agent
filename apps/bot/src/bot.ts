@@ -19,9 +19,12 @@ import { guessAudioFormat, isAudioDocument } from './audio-utils.js';
 import {
   downloadAudioFromUrl,
   extractAudioUrl,
+  extractWindowsAudioPath,
+  isLocalPathTranscribeRequest,
   isTranscriptionHelpText,
   shouldFetchAudioFromText,
   transcriptionHelpMessage,
+  windowsUploadCommand,
 } from './audio-url.js';
 import { largeFileHelpMessage, audioMaxBytes } from './audio-config.js';
 import { isAudioBusy, tryAcquireAudioLock, releaseAudioLock } from './audio-guard.js';
@@ -306,6 +309,13 @@ async function handleTextMessage(chatId: string, text: string): Promise<void> {
   if (trimmed === 'контент-завод' || trimmed === 'завод') {
     const confirm = await applyMode('factory');
     await sendAgentReply(confirm, true);
+    return;
+  }
+
+  // Windows local path — bot cannot read C:\ from chat
+  const winPath = extractWindowsAudioPath(text);
+  if (winPath && isLocalPathTranscribeRequest(text)) {
+    await telegram.sendMessage({ text: windowsUploadCommand(winPath), parseMode: undefined });
     return;
   }
 

@@ -19,7 +19,7 @@ export function transcriptionHelpMessage(): string {
   );
 }
 
-import { audioMaxBytes, largeFileHelpMessage } from './audio-config.js';
+import { audioMaxBytes, audioUploadPublicUrl, audioUploadToken, largeFileHelpMessage } from './audio-config.js';
 
 const URL_RE = /https?:\/\/[^\s<>"']+/i;
 const AUDIO_HINT = /\.(ogg|oga|opus|mp3|wav|m4a|aac|flac|webm)(\?|$)/i;
@@ -46,6 +46,31 @@ export function shouldFetchAudioFromText(text: string): boolean {
   if (looksLikeTranscribeRequest(text)) return true;
   if (AUDIO_HINT.test(url)) return true;
   return false;
+}
+
+/** Windows path like C:\Users\...\file.m4a mentioned in chat — bot can't read local disk. */
+export function extractWindowsAudioPath(text: string): string | null {
+  const m = text.match(/[A-Za-z]:\\[^\n\r"']+\.(m4a|mp3|wav|ogg|aac|flac|webm|mp4)/i);
+  return m?.[0] ?? null;
+}
+
+export function isLocalPathTranscribeRequest(text: string): boolean {
+  const t = text.toLowerCase();
+  return (
+    extractWindowsAudioPath(text) !== null &&
+    (t.includes('транскриб') || t.includes('расшифру') || t.includes('.docx'))
+  );
+}
+
+export function windowsUploadCommand(winPath: string): string {
+  const token = audioUploadToken();
+  const url = audioUploadPublicUrl();
+  if (!token) return 'На сервере не настроен AUDIO_UPLOAD_TOKEN.';
+  return (
+    `Загрузи файл с ПК (бот не видит диск C:):\n\n` +
+    `curl.exe -F "file=@${winPath}" -H "Authorization: Bearer ${token}" ${url}/transcribe\n\n` +
+    `В Telegram придут: transcription.docx + txt файлы.`
+  );
 }
 
 export function formatFromUrl(url: string): string {
