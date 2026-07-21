@@ -52,16 +52,16 @@ export async function writeTranscriptionDocx(options: {
           }),
           new Paragraph({ text: '' }),
           new Paragraph({
-            text: 'Транскрипт',
-            heading: HeadingLevel.HEADING_2,
-          }),
-          ...paragraphsFromText(options.transcript),
-          new Paragraph({ text: '' }),
-          new Paragraph({
-            text: 'Краткий отчёт',
+            text: 'Итоговый протокол',
             heading: HeadingLevel.HEADING_2,
           }),
           ...paragraphsFromText(options.report),
+          new Paragraph({ text: '' }),
+          new Paragraph({
+            text: 'Приложение: полный транскрипт',
+            heading: HeadingLevel.HEADING_2,
+          }),
+          ...paragraphsFromText(options.transcript),
         ],
       },
     ],

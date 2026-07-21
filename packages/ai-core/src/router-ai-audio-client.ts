@@ -1,4 +1,5 @@
 import { AppError, ErrorCodes } from '@prepromo/shared';
+import { buildReportUserPrompt, REPORT_SYSTEM_PROMPT } from './report-template.js';
 import { RouterAIClient } from './router-ai-client.js';
 import type { RouterAIConfig } from './router-ai-client.js';
 
@@ -157,20 +158,19 @@ export class RouterAIAudioClient {
     return data.choices?.[0]?.message?.content ?? null;
   }
 
-  async summarizeTranscript(transcript: string): Promise<string> {
+  async summarizeTranscript(transcript: string, sourceLabel = 'запись'): Promise<string> {
     const completion = await this.textClient.chatCompletion({
       model: this.summaryModel,
-      temperature: 0.3,
-      maxTokens: 1200,
+      temperature: 0.2,
+      maxTokens: 2800,
       messages: [
         {
           role: 'system',
-          content:
-            'Сделай краткий структурированный отчёт по транскрипту на русском: суть, ключевые тезисы (маркированный список), решения/задачи если есть, риски/вопросы. Без воды.',
+          content: REPORT_SYSTEM_PROMPT,
         },
         {
           role: 'user',
-          content: `Транскрипт:\n\n${transcript.slice(0, 12000)}`,
+          content: buildReportUserPrompt(transcript, sourceLabel),
         },
       ],
     });

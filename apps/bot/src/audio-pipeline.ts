@@ -77,14 +77,14 @@ export async function processAudioPipeline(input: ProcessAudioInput): Promise<Pr
   });
 
   await telegram.sendMessage({
-    text: '📝 Этап 2/2: краткий отчёт по транскрипту…',
+    text: '📝 Этап 2/2: итоговый протокол по шаблону…',
     parseMode: undefined,
   });
 
-  const report = await client.summarizeTranscript(transcript);
+  const report = await client.summarizeTranscript(transcript, input.sourceLabel);
   const reportPath = join(dir, 'report.txt');
   const reportBody = [
-    `# Краткий отчёт`,
+    `# Итоговый протокол`,
     `Источник: ${input.sourceLabel}`,
     `Дата: ${new Date().toISOString()}`,
     `Модель: ${process.env.ROUTERAI_SUMMARY_MODEL ?? 'openai/gpt-4o-mini'}`,
@@ -99,7 +99,7 @@ export async function processAudioPipeline(input: ProcessAudioInput): Promise<Pr
 
   await telegram.sendDocument({
     filePath: reportPath,
-    caption: `Отчёт (${input.sourceLabel})`,
+    caption: `Итоговый протокол (${input.sourceLabel})`,
   });
 
   const docxPath = join(dir, 'transcription.docx');
@@ -114,7 +114,7 @@ export async function processAudioPipeline(input: ProcessAudioInput): Promise<Pr
 
   await telegram.sendDocument({
     filePath: docxPath,
-    caption: `Итог DOCX (${input.sourceLabel})`,
+    caption: `Итоговый протокол DOCX (${input.sourceLabel})`,
   });
 
   return { dir, transcriptPath, reportPath, docxPath, transcript, report };
