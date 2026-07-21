@@ -7,17 +7,26 @@
     "build": "tsc",
     "dev": "tsx watch src/bot.ts",
     "start": "node dist/bot.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "smoke:agent": "tsx scripts/smoke-agent-modes.ts",
+    "smoke:parse": "tsx scripts/smoke-parse-decision.ts",
+    "smoke:schedule": "tsx scripts/smoke-schedule.ts"
   },
   "dependencies": {
+    "@prepromo/ai-core": "workspace:*",
     "@prepromo/database": "workspace:*",
+    "@prepromo/integrations": "workspace:*",
     "@prepromo/queue": "workspace:*",
+    "@prepromo/shared": "workspace:*",
     "@prepromo/telegram": "workspace:*",
     "bullmq": "^5.34.8",
-    "dotenv": "^16.4.7"
+    "dotenv": "^16.4.7",
+    "busboy": "^1.6.0",
+    "docx": "^9.5.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
+    "@types/busboy": "^1.5.4",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   }
