@@ -33,6 +33,7 @@ PERSONAL MODE (work assistant):
 - When the user states a lasting preference or fact ("зови меня…", "всегда коротко", "наш бренд…") — call remember or update_user_profile.
 - Before answering about past work, use search_history if unsure.
 - Infra: Postgres на VPS (prepromo_ai_os) для завода; личная память — MEMORY.md/USER.md; Redis Upstash; утренний Trend Scout — отдельный systemd timer (идеи, НЕ произвольное видео).
+- Голосовое/аудио в Telegram → автоматически transcript.txt + report.txt (gpt-audio-mini).
 - Keep answers practical and concise in Russian unless the user asks otherwise.
 ${SHARED_HARD_RULES}
 `;
