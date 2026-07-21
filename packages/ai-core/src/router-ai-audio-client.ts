@@ -3,8 +3,10 @@ import { RouterAIClient } from './router-ai-client.js';
 import type { RouterAIConfig } from './router-ai-client.js';
 
 export interface RouterAIAudioConfig extends RouterAIConfig {
-  audioModel?: string;
-  fallbackSttModel?: string;
+  /** Primary STT via /audio/transcriptions (recommended: whisper-large-v3). */
+  sttModel?: string;
+  /** Optional fallback via chat/completions + input_audio (e.g. gpt-audio-mini). */
+  chatAudioModel?: string;
   summaryModel?: string;
 }
 
@@ -28,6 +30,7 @@ const REFUSAL_MARKERS = [
   'не могу выполнить транскрип',
   'please upload',
   'upload the audio',
+  'пожалуйста, загрузите',
 ];
 
 function looksLikeRefusal(text: string): boolean {
@@ -38,36 +41,74 @@ function looksLikeRefusal(text: string): boolean {
 
 export class RouterAIAudioClient {
   private readonly baseUrl: string;
-  private readonly audioModel: string;
-  private readonly fallbackSttModel: string;
+  private readonly sttModel: string;
+  private readonly chatAudioModel: string | null;
   private readonly summaryModel: string;
   private readonly textClient: RouterAIClient;
 
   constructor(private readonly config: RouterAIAudioConfig) {
     this.baseUrl = config.baseUrl ?? 'https://routerai.ru/api/v1';
-    this.audioModel = config.audioModel ?? 'openai/gpt-audio-mini';
-    this.fallbackSttModel = config.fallbackSttModel ?? 'openai/whisper-large-v3';
+    this.sttModel = config.sttModel ?? 'openai/whisper-large-v3';
+    this.chatAudioModel = config.chatAudioModel?.trim() || null;
     this.summaryModel = config.summaryModel ?? 'openai/gpt-4o-mini';
     this.textClient = new RouterAIClient(config);
+  }
+
+  getSttModelName(): string {
+    return this.sttModel;
   }
 
   async transcribe(request: TranscribeAudioRequest): Promise<string> {
     const format = request.format.toLowerCase().replace(/^\./, '');
     const base64 = request.audio.toString('base64');
 
-    const viaAudioModel = await this.transcribeViaChatModel(base64, format, request.language);
-    if (viaAudioModel && !looksLikeRefusal(viaAudioModel)) {
-      return viaAudioModel.trim();
+    const viaStt = await this.transcribeViaSttEndpoint(base64, format, request.language);
+    if (viaStt?.trim() && !looksLikeRefusal(viaStt)) {
+      return viaStt.trim();
     }
 
-    const viaStt = await this.transcribeViaSttEndpoint(base64, format, request.language);
-    if (viaStt?.trim()) return viaStt.trim();
+    if (this.chatAudioModel) {
+      const viaChat = await this.transcribeViaChatModel(base64, format, request.language);
+      if (viaChat && !looksLikeRefusal(viaChat)) {
+        return viaChat.trim();
+      }
+    }
 
     throw new AppError(
       ErrorCodes.AI_SERVICE_ERROR,
-      'Не удалось расшифровать аудио (gpt-audio-mini и fallback STT)',
+      `Не удалось расшифровать аудио (${this.sttModel}${this.chatAudioModel ? ` + ${this.chatAudioModel}` : ''})`,
       502,
     );
+  }
+
+  private async transcribeViaSttEndpoint(
+    base64: string,
+    format: string,
+    language?: string,
+  ): Promise<string | null> {
+    const body: Record<string, unknown> = {
+      model: this.sttModel,
+      input_audio: { data: base64, format },
+    };
+    if (language) body.language = language;
+
+    const response = await fetch(`${this.baseUrl}/audio/transcriptions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${this.config.apiKey}`,
+      },
+      body: JSON.stringify(body),
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      console.warn(`[audio] STT failed ${response.status}: ${text.slice(0, 200)}`);
+      return null;
+    }
+
+    const data = (await response.json()) as SttResponse;
+    return data.text ?? null;
   }
 
   private async transcribeViaChatModel(
@@ -75,9 +116,10 @@ export class RouterAIAudioClient {
     format: string,
     language?: string,
   ): Promise<string | null> {
+    if (!this.chatAudioModel) return null;
     const langHint = language ? ` Язык: ${language}.` : '';
     const body = {
-      model: this.audioModel,
+      model: this.chatAudioModel,
       temperature: 0,
       messages: [
         {
@@ -107,42 +149,12 @@ export class RouterAIAudioClient {
 
     if (!response.ok) {
       const text = await response.text();
-      console.warn(`[audio] chat transcribe failed ${response.status}: ${text.slice(0, 200)}`);
+      console.warn(`[audio] chat fallback failed ${response.status}: ${text.slice(0, 200)}`);
       return null;
     }
 
     const data = (await response.json()) as ChatAudioResponse;
     return data.choices?.[0]?.message?.content ?? null;
-  }
-
-  private async transcribeViaSttEndpoint(
-    base64: string,
-    format: string,
-    language?: string,
-  ): Promise<string | null> {
-    const body: Record<string, unknown> = {
-      model: this.fallbackSttModel,
-      input_audio: { data: base64, format },
-    };
-    if (language) body.language = language;
-
-    const response = await fetch(`${this.baseUrl}/audio/transcriptions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${this.config.apiKey}`,
-      },
-      body: JSON.stringify(body),
-    });
-
-    if (!response.ok) {
-      const text = await response.text();
-      console.warn(`[audio] STT fallback failed ${response.status}: ${text.slice(0, 200)}`);
-      return null;
-    }
-
-    const data = (await response.json()) as SttResponse;
-    return data.text ?? null;
   }
 
   async summarizeTranscript(transcript: string): Promise<string> {

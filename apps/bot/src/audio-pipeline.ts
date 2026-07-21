@@ -13,9 +13,9 @@ function audioClient(): RouterAIAudioClient {
   return new RouterAIAudioClient({
     apiKey,
     baseUrl: process.env.ROUTERAI_BASE_URL?.trim() || undefined,
-    audioModel: process.env.ROUTERAI_AUDIO_MODEL?.trim() || 'openai/gpt-audio-mini',
-    fallbackSttModel:
-      process.env.ROUTERAI_TRANSCRIBE_FALLBACK?.trim() || 'openai/whisper-large-v3',
+    sttModel: process.env.ROUTERAI_STT_MODEL?.trim() || 'openai/whisper-large-v3',
+    chatAudioModel:
+      process.env.ROUTERAI_AUDIO_MODEL?.trim() || 'openai/gpt-audio-mini',
     summaryModel: process.env.ROUTERAI_SUMMARY_MODEL?.trim() || 'openai/gpt-4o-mini',
   });
 }
@@ -39,12 +39,13 @@ export interface ProcessAudioResult {
 export async function processAudioPipeline(input: ProcessAudioInput): Promise<ProcessAudioResult> {
   const telegram = getTelegramRuntime();
   const client = audioClient();
+  const sttModel = client.getSttModelName();
   const id = stamp();
   const dir = resolve(process.cwd(), 'data', 'transcripts', id);
   await mkdir(dir, { recursive: true });
 
   await telegram.sendMessage({
-    text: `🎙 Этап 1/2: транскрибация (${input.sourceLabel})…\nМодель: ${process.env.ROUTERAI_AUDIO_MODEL ?? 'openai/gpt-audio-mini'}`,
+    text: `🎙 Этап 1/2: транскрибация (${input.sourceLabel})…\nМодель STT: ${sttModel}`,
     parseMode: undefined,
   });
 
@@ -59,7 +60,7 @@ export async function processAudioPipeline(input: ProcessAudioInput): Promise<Pr
     `# Транскрипт`,
     `Источник: ${input.sourceLabel}`,
     `Дата: ${new Date().toISOString()}`,
-    `Модель: ${process.env.ROUTERAI_AUDIO_MODEL ?? 'openai/gpt-audio-mini'}`,
+    `Модель STT: ${sttModel}`,
     '',
     transcript,
     '',

@@ -19,7 +19,9 @@ import { guessAudioFormat, isAudioDocument } from './audio-utils.js';
 import {
   downloadAudioFromUrl,
   extractAudioUrl,
+  isTranscriptionHelpText,
   shouldFetchAudioFromText,
+  transcriptionHelpMessage,
 } from './audio-url.js';
 import type { TelegramFileRef } from '@prepromo/telegram';
 
@@ -311,6 +313,12 @@ async function handleTextMessage(chatId: string, text: string): Promise<void> {
 
   // Audio URL bypasses Telegram 20MB getFile limit
   if (await handleAudioUrlMessage(chatId, text)) {
+    return;
+  }
+
+  // Don't let LLM lie about "can't process audio"
+  if (isTranscriptionHelpText(text)) {
+    await sendAgentReply(transcriptionHelpMessage());
     return;
   }
 

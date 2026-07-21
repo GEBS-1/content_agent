@@ -1,3 +1,27 @@
+export function isTranscriptionHelpText(text: string): boolean {
+  const t = text.trim().toLowerCase();
+  if (/^\/transcribe\b/.test(t)) return true;
+  if (looksLikeTranscribeRequest(text) && !extractAudioUrl(text)) return true;
+  if (/транскриб/.test(t)) return true;
+  if (/расшифру.*(аудио|голос|запис)/.test(t)) return true;
+  if (/(почему|не ).*(транскриб|аудио|голосов)/.test(t)) return true;
+  if (/не (помогает|работает|идет|идёт)/.test(t) && /(транскриб|аудио)/.test(t)) return true;
+  if (/нет возможности.*(аудио|файл)/.test(t)) return true;
+  return false;
+}
+
+export function transcriptionHelpMessage(): string {
+  return (
+    'Транскрибация работает отдельным пайплайном (не через текстовый чат-агент).\n\n' +
+    'Как запустить:\n' +
+    '1) Пришли голосовое (🎤) или аудиофайл до ~20 МБ → получишь transcript.txt + report.txt\n' +
+    '2) Большой файл: залей куда угодно и напиши:\n' +
+    '   транскрибируй https://ссылка-на-файл\n\n' +
+    'Модель: openai/whisper-large-v3 (RouterAI STT), отчёт — gpt-4o-mini.\n' +
+    'Если был «file is too big» — файл >20 МБ, сожми или используй ссылку.'
+  );
+}
+
 const URL_RE = /https?:\/\/[^\s<>"']+/i;
 const AUDIO_HINT = /\.(ogg|oga|opus|mp3|wav|m4a|aac|flac|webm)(\?|$)/i;
 
