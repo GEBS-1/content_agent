@@ -160,16 +160,35 @@ export class TelegramClient {
     return data.result?.message_id ?? null;
   }
 
-  /** Download Telegram file bytes by file_id. */
-  async downloadFile(fileId: string): Promise<{ buffer: Buffer; filePath: string }> {
+  /**
+   * Download Telegram file bytes by file_id.
+   * Bot API limit: files larger than ~20 MB cannot be downloaded (not a model issue).
+   */
+  async downloadFile(
+    fileId: string,
+    knownSizeBytes?: number,
+  ): Promise<{ buffer: Buffer; filePath: string }> {
+    if (typeof knownSizeBytes === 'number' && knownSizeBytes > TELEGRAM_BOT_FILE_MAX_BYTES) {
+      const mb = (knownSizeBytes / (1024 * 1024)).toFixed(1);
+      throw new Error(
+        `TELEGRAM_FILE_TOO_BIG:${mb}:Файл ${mb} МБ. Лимит Telegram Bot API — 20 МБ (это не модель). Пришли файл меньше 20 МБ или ссылку на аудио.`,
+      );
+    }
+
     const metaResponse = await this.apiFetch(`${this.apiBase}/getFile?file_id=${encodeURIComponent(fileId)}`);
     const meta = (await metaResponse.json()) as {
       ok: boolean;
-      result?: { file_path?: string };
+      result?: { file_path?: string; file_size?: number };
       description?: string;
     };
     if (!meta.ok || !meta.result?.file_path) {
-      throw new Error(`Telegram getFile failed: ${meta.description ?? metaResponse.status}`);
+      const desc = meta.description ?? String(metaResponse.status);
+      if (/file is too big/i.test(desc)) {
+        throw new Error(
+          'TELEGRAM_FILE_TOO_BIG:?:Файл слишком большой для Telegram Bot API (лимит ~20 МБ). Это не модель gpt-audio-mini. Сожми/разрежь аудио или пришли публичную ссылку на файл.',
+        );
+      }
+      throw new Error(`Telegram getFile failed: ${desc}`);
     }
     const filePath = meta.result.file_path;
     const fileUrl = `https://api.telegram.org/file/bot${this.config.botToken}/${filePath}`;
@@ -229,12 +248,17 @@ export class TelegramClient {
   }
 }
 
+/** Bot API getFile rejects files larger than this (~20 MiB). */
+export const TELEGRAM_BOT_FILE_MAX_BYTES = 20 * 1024 * 1024;
+
 export interface TelegramFileRef {
   file_id: string;
   file_unique_id?: string;
   file_name?: string;
   mime_type?: string;
   duration?: number;
+  /** Size in bytes when Telegram provides it (voice/audio/document). */
+  file_size?: number;
 }
 
 export interface TelegramUpdate {

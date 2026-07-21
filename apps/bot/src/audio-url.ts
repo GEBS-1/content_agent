@@ -1,0 +1,67 @@
+const URL_RE = /https?:\/\/[^\s<>"']+/i;
+const AUDIO_HINT = /\.(ogg|oga|opus|mp3|wav|m4a|aac|flac|webm)(\?|$)/i;
+
+export function extractAudioUrl(text: string): string | null {
+  const m = text.match(URL_RE);
+  if (!m?.[0]) return null;
+  return m[0].replace(/[),.;]+$/, '');
+}
+
+export function looksLikeTranscribeRequest(text: string): boolean {
+  const t = text.trim().toLowerCase();
+  return (
+    /^\/transcribe\b/.test(t) ||
+    /^транскриб/.test(t) ||
+    t.includes('расшифруй') ||
+    t.includes('транскрибируй')
+  );
+}
+
+export function shouldFetchAudioFromText(text: string): boolean {
+  const url = extractAudioUrl(text);
+  if (!url) return false;
+  if (looksLikeTranscribeRequest(text)) return true;
+  if (AUDIO_HINT.test(url)) return true;
+  return false;
+}
+
+export function formatFromUrl(url: string): string {
+  const path = url.split('?')[0]!.toLowerCase();
+  if (path.endsWith('.mp3')) return 'mp3';
+  if (path.endsWith('.wav')) return 'wav';
+  if (path.endsWith('.m4a')) return 'm4a';
+  if (path.endsWith('.flac')) return 'flac';
+  if (path.endsWith('.aac')) return 'aac';
+  if (path.endsWith('.webm')) return 'webm';
+  if (path.endsWith('.ogg') || path.endsWith('.oga') || path.endsWith('.opus')) return 'ogg';
+  return 'mp3';
+}
+
+/** Download audio from a public URL (bypasses Telegram 20MB getFile limit). */
+export async function downloadAudioFromUrl(
+  url: string,
+  maxBytes = 80 * 1024 * 1024,
+): Promise<{ buffer: Buffer; format: string }> {
+  const response = await fetch(url, {
+    headers: { 'User-Agent': 'PREPROMO-Bot/1.0 (+audio-transcribe)' },
+    redirect: 'follow',
+  });
+  if (!response.ok) {
+    throw new Error(`Не удалось скачать аудио по ссылке: HTTP ${response.status}`);
+  }
+  const len = Number(response.headers.get('content-length') ?? 0);
+  if (len > maxBytes) {
+    throw new Error(`Файл по ссылке слишком большой (${(len / (1024 * 1024)).toFixed(1)} МБ, лимит ${maxBytes / (1024 * 1024)} МБ)`);
+  }
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (buffer.length > maxBytes) {
+    throw new Error(`Файл по ссылке слишком большой (${(buffer.length / (1024 * 1024)).toFixed(1)} МБ)`);
+  }
+  const ctype = response.headers.get('content-type') ?? '';
+  let format = formatFromUrl(url);
+  if (ctype.includes('mpeg') || ctype.includes('mp3')) format = 'mp3';
+  else if (ctype.includes('wav')) format = 'wav';
+  else if (ctype.includes('ogg')) format = 'ogg';
+  else if (ctype.includes('m4a') || ctype.includes('mp4')) format = 'm4a';
+  return { buffer, format };
+}

@@ -3,6 +3,7 @@ export {
   escapeHtml,
   modeReplyKeyboard,
   modeInlineKeyboard,
+  TELEGRAM_BOT_FILE_MAX_BYTES,
 } from './client.js';
 export type {
   TelegramConfig,
