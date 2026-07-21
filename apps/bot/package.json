@@ -9,7 +9,8 @@
     "start": "node dist/bot.js",
     "lint": "tsc --noEmit",
     "smoke:agent": "tsx scripts/smoke-agent-modes.ts",
-    "smoke:parse": "tsx scripts/smoke-parse-decision.ts"
+    "smoke:parse": "tsx scripts/smoke-parse-decision.ts",
+    "smoke:schedule": "tsx scripts/smoke-schedule.ts"
   },
   "dependencies": {
     "@prepromo/ai-core": "workspace:*",

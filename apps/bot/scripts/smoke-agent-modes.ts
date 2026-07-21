@@ -52,6 +52,10 @@ async function main(): Promise<void> {
   if (!getTool('save_note', 'personal')) throw new Error('save_note missing');
   if (getTool('save_note', 'factory')) throw new Error('save_note should be personal-only');
   if (!getTool('list_pending_drafts', 'factory')) throw new Error('list_pending_drafts missing');
+  if (!getTool('generate_video', 'factory') || !getTool('generate_video', 'personal')) {
+    throw new Error('generate_video missing');
+  }
+  if (!getTool('schedule_task', 'personal')) throw new Error('schedule_task missing');
   asserts.push('tool gating ok');
 
   const page = await fetchPublicPage('https://example.com/', 2000);

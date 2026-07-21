@@ -12,6 +12,8 @@ import { isModeStatusRequest, isStartCommand, modeLabel } from './agent/prompts.
 import { runAgentTurn } from './agent/loop.js';
 import { loadSession, saveSession } from './agent/session.js';
 import type { AgentMode } from './agent/types.js';
+import { setTelegramRuntime } from './runtime.js';
+import { startJobScheduler } from './scheduler.js';
 
 config({ path: resolve(process.cwd(), '../../.env') });
 config({ path: resolve(process.cwd(), '.env') });
@@ -27,7 +29,9 @@ if (!botToken || !adminChatId) {
 }
 
 const telegram = new TelegramClient({ botToken, adminChatId });
+setTelegramRuntime(telegram);
 const notifier = new DraftNotifier(telegram);
+startJobScheduler();
 
 type QueueBundle = {
   queue: import('bullmq').Queue;

@@ -1,6 +1,13 @@
 import { prisma } from '@prepromo/database';
 import { listNotes, saveNote } from './notes.js';
 import { fetchPublicPage } from './web-fetch.js';
+import { generateAndSendVideo } from './video.js';
+import {
+  addJob,
+  cancelJob,
+  listJobs,
+  parseRunAt,
+} from './schedule-store.js';
 import {
   rememberFact,
   updateUserProfile,
@@ -255,6 +262,147 @@ const TOOLS: ToolDefinition[] = [
             `Технически: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
+    },
+  },
+  {
+    name: 'generate_video',
+    description:
+      'Сгенерировать короткое видео через RouterAI (grok-imagine-video) и ПРИСЛАТЬ файл в этот Telegram-чат. Долго (1–5+ мин). Если нужно «завтра в 7:00» — используй schedule_task, НЕ обещай словами.',
+    parameters: {
+      type: 'object',
+      properties: {
+        prompt: {
+          type: 'string',
+          description: 'Промпт на английском или русском: визуал сцены, товар, стиль, движение камеры.',
+        },
+        caption: { type: 'string', description: 'Подпись к видео (ссылка на Ozon, реклама и т.п.)' },
+        aspect_ratio: { type: 'string', enum: ['9:16', '16:9', '1:1'] },
+      },
+      required: ['prompt'],
+    },
+    modes: ['factory', 'personal'],
+    async execute(args) {
+      const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
+      if (prompt.length < 10) return fail('Нужен подробный prompt');
+      const caption = typeof args.caption === 'string' ? args.caption : undefined;
+      const arRaw = typeof args.aspect_ratio === 'string' ? args.aspect_ratio : '9:16';
+      const aspectRatio = arRaw === '16:9' || arRaw === '1:1' ? arRaw : '9:16';
+      try {
+        // Fire-and-forget long job so agent can reply; video arrives when ready.
+        void generateAndSendVideo({ prompt, caption, aspectRatio }).catch((error) => {
+          console.error('[generate_video]', error);
+        });
+        return ok(
+          'Генерация видео ЗАПУЩЕНА в фоне. Файл придёт в Telegram когда RouterAI закончит (обычно 1–5 мин). Не обещай другое время — это сейчас.',
+        );
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : String(error));
+      }
+    },
+  },
+  {
+    name: 'schedule_task',
+    description:
+      'Поставить задачу в реальный планировщик бота (файл scheduled-jobs.json + тикер). Типы: reminder | generate_video. Обязательно для любых «завтра в 7:00 / через час». Без этого вызова обещание НЕ выполнится.',
+    parameters: {
+      type: 'object',
+      properties: {
+        type: { type: 'string', enum: ['reminder', 'generate_video'] },
+        run_at: {
+          type: 'string',
+          description:
+            'Когда выполнить: ISO, или "2026-07-22 07:00" (МСК), или "завтра в 7:00".',
+        },
+        prompt: { type: 'string', description: 'Для generate_video — промпт ролика' },
+        caption: { type: 'string', description: 'Подпись к видео' },
+        message: { type: 'string', description: 'Для reminder — текст напоминания' },
+        aspect_ratio: { type: 'string', enum: ['9:16', '16:9', '1:1'] },
+      },
+      required: ['type', 'run_at'],
+    },
+    modes: ['factory', 'personal'],
+    async execute(args) {
+      const type = args.type === 'reminder' || args.type === 'generate_video' ? args.type : null;
+      if (!type) return fail('type: reminder | generate_video');
+      const runAtRaw = typeof args.run_at === 'string' ? args.run_at : '';
+      const when = parseRunAt(runAtRaw);
+      if (!when) return fail(`Не разобрал run_at: ${runAtRaw}`);
+      if (when.getTime() < Date.now() - 60_000) {
+        return fail(`run_at уже в прошлом: ${when.toISOString()}`);
+      }
+
+      if (type === 'generate_video') {
+        const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
+        if (prompt.length < 10) return fail('Для generate_video нужен prompt');
+        const caption = typeof args.caption === 'string' ? args.caption : undefined;
+        const arRaw = typeof args.aspect_ratio === 'string' ? args.aspect_ratio : '9:16';
+        const aspectRatio = arRaw === '16:9' || arRaw === '1:1' ? arRaw : '9:16';
+        const job = await addJob({
+          type,
+          runAt: when.toISOString(),
+          prompt,
+          caption,
+          aspectRatio,
+        });
+        return ok(
+          `Запланировано видео id=${job.id.slice(0, 8)} на ${when.toISOString()} (UTC). МСК ≈ +3ч. Бот сам сгенерирует и пришлёт файл.`,
+          { id: job.id, runAt: job.runAt },
+        );
+      }
+
+      const message = typeof args.message === 'string' ? args.message.trim() : '';
+      if (!message) return fail('Для reminder нужен message');
+      const job = await addJob({
+        type,
+        runAt: when.toISOString(),
+        message,
+      });
+      return ok(`Напоминание id=${job.id.slice(0, 8)} на ${when.toISOString()}`, {
+        id: job.id,
+        runAt: job.runAt,
+      });
+    },
+  },
+  {
+    name: 'list_scheduled_tasks',
+    description: 'Список активных запланированных задач бота (pending/running).',
+    parameters: { type: 'object', properties: {}, required: [] },
+    modes: ['factory', 'personal'],
+    async execute() {
+      const jobs = await listJobs(false);
+      if (!jobs.length) return ok('Активных задач нет.');
+      return ok(
+        jobs
+          .map(
+            (j) =>
+              `• ${j.id.slice(0, 8)} · ${j.type} · ${j.status} · ${j.runAt}` +
+              (j.prompt ? ` · prompt=${j.prompt.slice(0, 60)}…` : '') +
+              (j.message ? ` · ${j.message.slice(0, 60)}` : ''),
+          )
+          .join('\n'),
+      );
+    },
+  },
+  {
+    name: 'cancel_scheduled_task',
+    description: 'Отменить pending-задачу по id (полный UUID или префикс 8 символов).',
+    parameters: {
+      type: 'object',
+      properties: { id: { type: 'string' } },
+      required: ['id'],
+    },
+    modes: ['factory', 'personal'],
+    async execute(args) {
+      const id = typeof args.id === 'string' ? args.id.trim() : '';
+      if (!id) return fail('Нужен id');
+      const jobs = await listJobs(true);
+      const match = jobs.find((j) => j.id === id || j.id.startsWith(id));
+      if (!match) return fail('Задача не найдена');
+      const cancelled = await cancelJob(match.id);
+      if (!cancelled || cancelled.status !== 'cancelled') {
+        return fail(`Нельзя отменить (статус ${match.status})`);
+      }
+      return ok(`Отменено: ${match.id.slice(0, 8)} (${match.type})`);
     },
   },
 ];

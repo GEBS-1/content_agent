@@ -361,6 +361,9 @@ importers:
 
   packages/telegram:
     dependencies:
+      form-data:
+        specifier: '4'
+        version: 4.0.6
       node-fetch:
         specifier: ^2.7.0
         version: 2.7.0
@@ -368,6 +371,9 @@ importers:
         specifier: ^8.0.5
         version: 8.0.5
     devDependencies:
+      '@types/form-data':
+        specifier: ^2.5.2
+        version: 2.5.2
       '@types/node':
         specifier: ^22.10.2
         version: 22.20.0
@@ -1131,6 +1137,10 @@ packages:
 
   '@types/estree@1.0.9':
     resolution: {integrity: sha512-GhdPgy1el4/ImP05X05Uw4cw2/M93BCUmnEvWZNStlCzEKME4Fkk+YpoA5OiHNQmoS7Cafb8Xa3Pya8m1Qrzeg==}
+
+  '@types/form-data@2.5.2':
+    resolution: {integrity: sha512-tfmcyHn1Pp9YHAO5r40+UuZUPAZbUEgqTel3EuEKpmF9hPkXgR4l41853raliXnb4gwyPNoQOfvgGGlHN5WSog==}
+    deprecated: This is a stub types definition. form-data provides its own type definitions, so you do not need this installed.
 
   '@types/jsonwebtoken@9.0.10':
     resolution: {integrity: sha512-asx5hIG9Qmf/1oStypjanR7iKTv0gXQ1Ov/jfrX6kS/EO0OFni8orbmGCn0672NHR3kXHwpAwR+B368ZGN/2rA==}
@@ -2467,6 +2477,10 @@ snapshots:
   '@types/bcryptjs@2.4.6': {}
 
   '@types/estree@1.0.9': {}
+
+  '@types/form-data@2.5.2':
+    dependencies:
+      form-data: 4.0.6
 
   '@types/jsonwebtoken@9.0.10':
     dependencies:

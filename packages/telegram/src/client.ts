@@ -1,4 +1,7 @@
+import { createReadStream } from 'node:fs';
+import { basename } from 'node:path';
 import fetch from 'node-fetch';
+import FormData from 'form-data';
 import { SocksProxyAgent } from 'socks-proxy-agent';
 
 export interface TelegramConfig {
@@ -116,6 +119,45 @@ export class TelegramClient {
         show_alert: false,
       }),
     });
+  }
+
+  /** Upload and send a local video file to the admin chat. */
+  async sendVideo(options: {
+    filePath: string;
+    caption?: string;
+    supportsStreaming?: boolean;
+  }): Promise<number | null> {
+    const form = new FormData();
+    form.append('chat_id', this.config.adminChatId);
+    form.append('video', createReadStream(options.filePath), {
+      filename: basename(options.filePath) || 'video.mp4',
+      contentType: 'video/mp4',
+    });
+    if (options.caption) {
+      form.append('caption', options.caption.slice(0, 1024));
+    }
+    if (options.supportsStreaming !== false) {
+      form.append('supports_streaming', 'true');
+    }
+
+    const agent = getAgent();
+    const response = await fetch(`${this.apiBase}/sendVideo`, {
+      method: 'POST',
+      body: form,
+      headers: form.getHeaders(),
+      agent,
+      timeout: 300_000,
+    } as Parameters<typeof fetch>[1]);
+
+    const data = (await response.json()) as {
+      ok: boolean;
+      result?: { message_id: number };
+      description?: string;
+    };
+    if (!data.ok) {
+      throw new Error(`Telegram sendVideo failed: ${data.description ?? response.status}`);
+    }
+    return data.result?.message_id ?? null;
   }
 
   async getUpdates(offset: number, timeout = 30): Promise<TelegramUpdate[]> {
