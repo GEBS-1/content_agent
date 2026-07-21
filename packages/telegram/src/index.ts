@@ -7,6 +7,7 @@ export {
 export type {
   TelegramConfig,
   TelegramUpdate,
+  TelegramFileRef,
   InlineKeyboardButton,
   ReplyKeyboardButton,
   ReplyMarkup,

@@ -160,6 +160,59 @@ export class TelegramClient {
     return data.result?.message_id ?? null;
   }
 
+  /** Download Telegram file bytes by file_id. */
+  async downloadFile(fileId: string): Promise<{ buffer: Buffer; filePath: string }> {
+    const metaResponse = await this.apiFetch(`${this.apiBase}/getFile?file_id=${encodeURIComponent(fileId)}`);
+    const meta = (await metaResponse.json()) as {
+      ok: boolean;
+      result?: { file_path?: string };
+      description?: string;
+    };
+    if (!meta.ok || !meta.result?.file_path) {
+      throw new Error(`Telegram getFile failed: ${meta.description ?? metaResponse.status}`);
+    }
+    const filePath = meta.result.file_path;
+    const fileUrl = `https://api.telegram.org/file/bot${this.config.botToken}/${filePath}`;
+    const agent = getAgent();
+    const fileResponse = await fetch(fileUrl, { agent, timeout: 300_000 } as Parameters<typeof fetch>[1]);
+    if (!fileResponse.ok) {
+      throw new Error(`Telegram file download failed: ${fileResponse.status}`);
+    }
+    const buffer = Buffer.from(await fileResponse.arrayBuffer());
+    return { buffer, filePath };
+  }
+
+  /** Upload a local document to the admin chat. */
+  async sendDocument(options: { filePath: string; caption?: string }): Promise<number | null> {
+    const form = new FormData();
+    form.append('chat_id', this.config.adminChatId);
+    form.append('document', createReadStream(options.filePath), {
+      filename: basename(options.filePath),
+    });
+    if (options.caption) {
+      form.append('caption', options.caption.slice(0, 1024));
+    }
+
+    const agent = getAgent();
+    const response = await fetch(`${this.apiBase}/sendDocument`, {
+      method: 'POST',
+      body: form,
+      headers: form.getHeaders(),
+      agent,
+      timeout: 300_000,
+    } as Parameters<typeof fetch>[1]);
+
+    const data = (await response.json()) as {
+      ok: boolean;
+      result?: { message_id: number };
+      description?: string;
+    };
+    if (!data.ok) {
+      throw new Error(`Telegram sendDocument failed: ${data.description ?? response.status}`);
+    }
+    return data.result?.message_id ?? null;
+  }
+
   async getUpdates(offset: number, timeout = 30): Promise<TelegramUpdate[]> {
     const response = await this.apiFetch(
       `${this.apiBase}/getUpdates?offset=${offset}&timeout=${timeout}&allowed_updates=${encodeURIComponent(JSON.stringify(['callback_query', 'message']))}`,
@@ -176,6 +229,14 @@ export class TelegramClient {
   }
 }
 
+export interface TelegramFileRef {
+  file_id: string;
+  file_unique_id?: string;
+  file_name?: string;
+  mime_type?: string;
+  duration?: number;
+}
+
 export interface TelegramUpdate {
   update_id: number;
   callback_query?: {
@@ -187,6 +248,10 @@ export interface TelegramUpdate {
   message?: {
     chat: { id: number };
     text?: string;
+    voice?: TelegramFileRef;
+    audio?: TelegramFileRef;
+    video_note?: TelegramFileRef;
+    document?: TelegramFileRef;
   };
 }
 

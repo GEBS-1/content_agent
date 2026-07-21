@@ -14,6 +14,9 @@ import { loadSession, saveSession } from './agent/session.js';
 import type { AgentMode } from './agent/types.js';
 import { setTelegramRuntime } from './runtime.js';
 import { startJobScheduler } from './scheduler.js';
+import { processAudioPipeline } from './audio-pipeline.js';
+import { guessAudioFormat, isAudioDocument } from './audio-utils.js';
+import type { TelegramFileRef } from '@prepromo/telegram';
 
 config({ path: resolve(process.cwd(), '../../.env') });
 config({ path: resolve(process.cwd(), '.env') });
@@ -51,8 +54,41 @@ async function getQueue(): Promise<QueueBundle> {
   return queueBundle;
 }
 
+async function handleAudioMessage(
+  chatId: string,
+  file: TelegramFileRef,
+  sourceLabel: string,
+  filePathHint?: string,
+): Promise<void> {
+  if (chatId !== adminChatId) return;
+  if (audioBusy) {
+    await sendAgentReply('Уже обрабатываю другое аудио…');
+    return;
+  }
+  audioBusy = true;
+  try {
+    const downloaded = await telegram.downloadFile(file.file_id);
+    const format =
+      guessAudioFormat(filePathHint ?? downloaded.filePath, file.mime_type) ?? 'ogg';
+    await processAudioPipeline({
+      buffer: downloaded.buffer,
+      format,
+      sourceLabel,
+      language: 'ru',
+    });
+    await sendAgentReply('Готово: отправил transcript.txt и report.txt.');
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    console.error('[Bot] Audio pipeline error:', msg);
+    await sendAgentReply(`Ошибка транскрибации: ${msg}`);
+  } finally {
+    audioBusy = false;
+  }
+}
+
 let offset = 0;
 let agentBusy = false;
+let audioBusy = false;
 
 console.log(
   `[Bot] started (modes + long-term memory${standalone ? ', STANDALONE no-redis' : ', redis pipeline'})`,
@@ -88,6 +124,7 @@ async function sendModeMenu(current: AgentMode): Promise<void> {
       `Нажми кнопку внизу экрана или одну из этих:\n` +
       `• Личный помощник — исследования, заметки, память, разбор ссылок\n` +
       `• Контент-завод — черновики и пайплайн\n\n` +
+      `Голосовое / аудио → транскрипт + отчёт (2 файла).\n` +
       `Память: «запомни …» / «всегда отвечай …»\n` +
       `Или напиши /mode personal · /mode factory`,
     replyMarkup: modeInlineKeyboard(),
@@ -243,6 +280,33 @@ async function poll(): Promise<void> {
         offset = update.update_id + 1;
 
         const message = update.message;
+        if (message) {
+          const chatId = String(message.chat.id);
+
+          if (message.voice) {
+            await handleAudioMessage(chatId, message.voice, 'голосовое Telegram');
+            continue;
+          }
+          if (message.audio) {
+            await handleAudioMessage(
+              chatId,
+              message.audio,
+              message.audio.file_name ?? 'аудиофайл',
+              message.audio.file_name,
+            );
+            continue;
+          }
+          if (message.document && isAudioDocument(message.document.file_name, message.document.mime_type)) {
+            await handleAudioMessage(
+              chatId,
+              message.document,
+              message.document.file_name ?? 'документ-аудио',
+              message.document.file_name,
+            );
+            continue;
+          }
+        }
+
         if (message?.text) {
           await handleTextMessage(String(message.chat.id), message.text);
           continue;
