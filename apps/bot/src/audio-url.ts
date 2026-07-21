@@ -12,15 +12,14 @@ export function isTranscriptionHelpText(text: string): boolean {
 
 export function transcriptionHelpMessage(): string {
   return (
-    'Транскрибация работает отдельным пайплайном (не через текстовый чат-агент).\n\n' +
-    'Как запустить:\n' +
-    '1) Пришли голосовое (🎤) или аудиофайл до ~20 МБ → получишь transcript.txt + report.txt\n' +
-    '2) Большой файл: залей куда угодно и напиши:\n' +
-    '   транскрибируй https://ссылка-на-файл\n\n' +
-    'Модель: openai/whisper-large-v3 (RouterAI STT), отчёт — gpt-4o-mini.\n' +
-    'Если был «file is too big» — файл >20 МБ, сожми или используй ссылку.'
+    'Транскрибация — отдельный пайплайн (не текстовый чат).\n\n' +
+    '• Голосовое / аудио до ~20 МБ — просто пришли файл\n' +
+    '• Больше 20 МБ — см. ниже\n\n' +
+    largeFileHelpMessage()
   );
 }
+
+import { audioMaxBytes, largeFileHelpMessage } from './audio-config.js';
 
 const URL_RE = /https?:\/\/[^\s<>"']+/i;
 const AUDIO_HINT = /\.(ogg|oga|opus|mp3|wav|m4a|aac|flac|webm)(\?|$)/i;
@@ -64,7 +63,7 @@ export function formatFromUrl(url: string): string {
 /** Download audio from a public URL (bypasses Telegram 20MB getFile limit). */
 export async function downloadAudioFromUrl(
   url: string,
-  maxBytes = 80 * 1024 * 1024,
+  maxBytes = audioMaxBytes(),
 ): Promise<{ buffer: Buffer; format: string }> {
   const response = await fetch(url, {
     headers: { 'User-Agent': 'PREPROMO-Bot/1.0 (+audio-transcribe)' },

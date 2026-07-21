@@ -19,10 +19,12 @@
     "@prepromo/shared": "workspace:*",
     "@prepromo/telegram": "workspace:*",
     "bullmq": "^5.34.8",
-    "dotenv": "^16.4.7"
+    "dotenv": "^16.4.7",
+    "busboy": "^1.6.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
+    "@types/busboy": "^1.5.4",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   }

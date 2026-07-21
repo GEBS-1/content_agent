@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { RouterAIAudioClient } from '@prepromo/ai-core';
 import { getTelegramRuntime } from './runtime.js';
+import { transcribeWithChunking } from './audio-chunk.js';
 
 function stamp(): string {
   return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -49,11 +50,12 @@ export async function processAudioPipeline(input: ProcessAudioInput): Promise<Pr
     parseMode: undefined,
   });
 
-  const transcript = await client.transcribe({
-    audio: input.buffer,
-    format: input.format,
-    language: input.language ?? 'ru',
-  });
+  const transcript = await transcribeWithChunking(
+    client,
+    input.buffer,
+    input.format,
+    input.language ?? 'ru',
+  );
 
   const transcriptPath = join(dir, 'transcript.txt');
   const transcriptBody = [

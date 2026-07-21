@@ -23,6 +23,9 @@ import {
   shouldFetchAudioFromText,
   transcriptionHelpMessage,
 } from './audio-url.js';
+import { largeFileHelpMessage, audioMaxBytes } from './audio-config.js';
+import { isAudioBusy, tryAcquireAudioLock, releaseAudioLock } from './audio-guard.js';
+import { startAudioUploadServer } from './upload-server.js';
 import type { TelegramFileRef } from '@prepromo/telegram';
 
 config({ path: resolve(process.cwd(), '../../.env') });
@@ -42,6 +45,7 @@ const telegram = new TelegramClient({ botToken, adminChatId });
 setTelegramRuntime(telegram);
 const notifier = new DraftNotifier(telegram);
 startJobScheduler();
+startAudioUploadServer();
 
 type QueueBundle = {
   queue: import('bullmq').Queue;
@@ -64,13 +68,11 @@ async function getQueue(): Promise<QueueBundle> {
 function humanizeAudioError(msg: string): string {
   if (msg.startsWith('TELEGRAM_FILE_TOO_BIG:')) {
     const parts = msg.split(':');
-    return (
-      parts.slice(2).join(':') ||
-      'Файл слишком большой для Telegram Bot API (лимит ~20 МБ). Модель тут ни при чём. Сожми аудио или пришли ссылку: «транскрибируй https://…»'
-    );
+    const mb = parts[1] && parts[1] !== '?' ? parts[1] : undefined;
+    return largeFileHelpMessage(mb);
   }
   if (/file is too big/i.test(msg)) {
-    return 'Файл слишком большой для Telegram Bot API (лимит ~20 МБ). Это не модель. Сожми/разрежь файл или пришли публичную ссылку: «транскрибируй https://…»';
+    return largeFileHelpMessage();
   }
   return msg;
 }
@@ -82,21 +84,14 @@ async function handleAudioMessage(
   filePathHint?: string,
 ): Promise<void> {
   if (chatId !== adminChatId) return;
-  if (audioBusy) {
+  if (!tryAcquireAudioLock()) {
     await sendAgentReply('Уже обрабатываю другое аудио…');
     return;
   }
-  audioBusy = true;
   try {
     if (typeof file.file_size === 'number' && file.file_size > 20 * 1024 * 1024) {
       const mb = (file.file_size / (1024 * 1024)).toFixed(1);
-      await sendAgentReply(
-        `Файл ${mb} МБ — Telegram Bot API не отдаёт боту файлы больше ~20 МБ.\n` +
-          `Модель openai/gpt-audio-mini тут ни при чём.\n\n` +
-          `Варианты:\n` +
-          `• сожми в mp3 / разрежь на части <20 МБ\n` +
-          `• или залей куда угодно и напиши: транскрибируй https://ссылка-на-файл`,
-      );
+      await telegram.sendMessage({ text: largeFileHelpMessage(mb), parseMode: undefined });
       return;
     }
 
@@ -115,7 +110,7 @@ async function handleAudioMessage(
     console.error('[Bot] Audio pipeline error:', msg);
     await sendAgentReply(`Ошибка транскрибации: ${humanizeAudioError(msg)}`);
   } finally {
-    audioBusy = false;
+    releaseAudioLock();
   }
 }
 
@@ -125,13 +120,12 @@ async function handleAudioUrlMessage(chatId: string, text: string): Promise<bool
   const url = extractAudioUrl(text);
   if (!url) return false;
 
-  if (audioBusy) {
+  if (!tryAcquireAudioLock()) {
     await sendAgentReply('Уже обрабатываю другое аудио…');
     return true;
   }
-  audioBusy = true;
   try {
-    await sendAgentReply(`Скачиваю аудио по ссылке…\n${url}`);
+    await sendAgentReply(`Скачиваю аудио по ссылке (до ${(audioMaxBytes() / (1024 * 1024)).toFixed(0)} МБ)…\n${url}`);
     const { buffer, format } = await downloadAudioFromUrl(url);
     await processAudioPipeline({
       buffer,
@@ -145,14 +139,13 @@ async function handleAudioUrlMessage(chatId: string, text: string): Promise<bool
     console.error('[Bot] Audio URL pipeline error:', msg);
     await sendAgentReply(`Ошибка транскрибации: ${humanizeAudioError(msg)}`);
   } finally {
-    audioBusy = false;
+    releaseAudioLock();
   }
   return true;
 }
 
 let offset = 0;
 let agentBusy = false;
-let audioBusy = false;
 
 console.log(
   `[Bot] started (modes + long-term memory${standalone ? ', STANDALONE no-redis' : ', redis pipeline'})`,
@@ -188,8 +181,8 @@ async function sendModeMenu(current: AgentMode): Promise<void> {
       `Нажми кнопку внизу экрана или одну из этих:\n` +
       `• Личный помощник — исследования, заметки, память, разбор ссылок\n` +
       `• Контент-завод — черновики и пайплайн\n\n` +
-      `Голосовое / аудио → транскрипт + отчёт (до ~20 МБ через Telegram).\n` +
-      `Большие файлы: «транскрибируй https://…»\n` +
+      `Голосовое / аудио до ~20 МБ — пришли файл.\n` +
+      `Больше 20 МБ — /upload или «транскрибируй https://…»\n` +
       `Память: «запомни …» / «всегда отвечай …»\n` +
       `Или напиши /mode personal · /mode factory`,
     replyMarkup: modeInlineKeyboard(),
@@ -298,6 +291,11 @@ async function handleTextMessage(chatId: string, text: string): Promise<void> {
     return;
   }
 
+  if (text.trim().toLowerCase() === '/upload' || text.trim().toLowerCase() === '/upload_help') {
+    await telegram.sendMessage({ text: largeFileHelpMessage(), parseMode: undefined });
+    return;
+  }
+
   // Reply-keyboard mode buttons → apply immediately (do not ask the LLM what "завод" means)
   const trimmed = text.trim().toLowerCase();
   if (trimmed === 'личный помощник' || trimmed === 'личный') {
@@ -318,7 +316,7 @@ async function handleTextMessage(chatId: string, text: string): Promise<void> {
 
   // Don't let LLM lie about "can't process audio"
   if (isTranscriptionHelpText(text)) {
-    await sendAgentReply(transcriptionHelpMessage());
+    await telegram.sendMessage({ text: transcriptionHelpMessage(), parseMode: undefined });
     return;
   }
 
