@@ -37,6 +37,7 @@ async function processDue(): Promise<void> {
             prompt,
             caption: job.caption,
             aspectRatio: job.aspectRatio,
+            publishToVk: job.publishToVk === true,
           });
           await completeJob(job.id, { status: 'done', resultPath: made.filePath });
           continue;

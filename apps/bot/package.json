@@ -15,6 +15,7 @@
   "dependencies": {
     "@prepromo/ai-core": "workspace:*",
     "@prepromo/database": "workspace:*",
+    "@prepromo/integrations": "workspace:*",
     "@prepromo/queue": "workspace:*",
     "@prepromo/shared": "workspace:*",
     "@prepromo/telegram": "workspace:*",

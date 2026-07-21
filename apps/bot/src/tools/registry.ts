@@ -2,6 +2,7 @@ import { prisma } from '@prepromo/database';
 import { listNotes, saveNote } from './notes.js';
 import { fetchPublicPage } from './web-fetch.js';
 import { generateAndSendVideo } from './video.js';
+import { publishToVk, vkConfigured } from './vk-publish.js';
 import {
   addJob,
   cancelJob,
@@ -267,7 +268,7 @@ const TOOLS: ToolDefinition[] = [
   {
     name: 'generate_video',
     description:
-      'Сгенерировать короткое видео через RouterAI (grok-imagine-video) и ПРИСЛАТЬ файл в этот Telegram-чат. Долго (1–5+ мин). Если нужно «завтра в 7:00» — используй schedule_task, НЕ обещай словами.',
+      'Сгенерировать короткое видео через RouterAI (grok-imagine-video) и ПРИСЛАТЬ файл в Telegram. Опция publish_to_vk=true — сразу выложить это видео на стену группы ВКонтакте (caption = текст поста). Долго (1–5+ мин). Если нужно «завтра в 7:00» — schedule_task, НЕ обещай словами.',
     parameters: {
       type: 'object',
       properties: {
@@ -275,8 +276,15 @@ const TOOLS: ToolDefinition[] = [
           type: 'string',
           description: 'Промпт на английском или русском: визуал сцены, товар, стиль, движение камеры.',
         },
-        caption: { type: 'string', description: 'Подпись к видео (ссылка на Ozon, реклама и т.п.)' },
+        caption: {
+          type: 'string',
+          description: 'Подпись к видео в Telegram и текст поста во VK (если publish_to_vk).',
+        },
         aspect_ratio: { type: 'string', enum: ['9:16', '16:9', '1:1'] },
+        publish_to_vk: {
+          type: 'boolean',
+          description: 'true = после генерации опубликовать во ВКонтакте автоматически.',
+        },
       },
       required: ['prompt'],
     },
@@ -287,13 +295,64 @@ const TOOLS: ToolDefinition[] = [
       const caption = typeof args.caption === 'string' ? args.caption : undefined;
       const arRaw = typeof args.aspect_ratio === 'string' ? args.aspect_ratio : '9:16';
       const aspectRatio = arRaw === '16:9' || arRaw === '1:1' ? arRaw : '9:16';
+      const publishToVkFlag = args.publish_to_vk === true || args.publish_to_vk === 'true';
+      if (publishToVkFlag && !vkConfigured()) {
+        return fail(
+          'publish_to_vk запрошен, но VK не настроен: нужны VK_ACCESS_TOKEN и VK_GROUP_ID в .env.',
+        );
+      }
       try {
-        // Fire-and-forget long job so agent can reply; video arrives when ready.
-        void generateAndSendVideo({ prompt, caption, aspectRatio }).catch((error) => {
+        void generateAndSendVideo({
+          prompt,
+          caption,
+          aspectRatio,
+          publishToVk: publishToVkFlag,
+        }).catch((error) => {
           console.error('[generate_video]', error);
         });
         return ok(
-          'Генерация видео ЗАПУЩЕНА в фоне. Файл придёт в Telegram когда RouterAI закончит (обычно 1–5 мин). Не обещай другое время — это сейчас.',
+          publishToVkFlag
+            ? 'Генерация видео + публикация во VK ЗАПУЩЕНЫ. Файл придёт в Telegram, затем пост на стену группы (1–5 мин).'
+            : 'Генерация видео ЗАПУЩЕНА в фоне. Файл придёт в Telegram когда RouterAI закончит (обычно 1–5 мин). Не обещай другое время — это сейчас.',
+        );
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : String(error));
+      }
+    },
+  },
+  {
+    name: 'publish_vk',
+    description:
+      'Опубликовать пост на стену группы ВКонтакте (wall.post). Можно с видео: use_latest_video=true (последнее из data/videos) или video_path. Для «сгенерируй и выложи» лучше generate_video(publish_to_vk=true). НЕ отказывай — вызывай этот инструмент.',
+    parameters: {
+      type: 'object',
+      properties: {
+        message: { type: 'string', description: 'Текст поста на стене VK' },
+        use_latest_video: {
+          type: 'boolean',
+          description: 'Прикрепить последнее сгенерированное видео из data/videos',
+        },
+        video_path: { type: 'string', description: 'Абсолютный путь к локальному .mp4 (если известен)' },
+      },
+      required: ['message'],
+    },
+    modes: ['factory', 'personal'],
+    async execute(args) {
+      const message = typeof args.message === 'string' ? args.message.trim() : '';
+      if (!message) return fail('Нужен message — текст поста');
+      const useLatest =
+        args.use_latest_video === true || args.use_latest_video === 'true';
+      const videoPath = typeof args.video_path === 'string' ? args.video_path.trim() : undefined;
+      try {
+        const result = await publishToVk({
+          message,
+          videoPath,
+          useLatestVideo: useLatest,
+        });
+        return ok(
+          `Опубликовано во VK: ${result.url}` +
+            (result.videoPath ? `\nВидео: ${result.videoPath}` : ''),
+          { postId: result.postId, url: result.url },
         );
       } catch (error) {
         return fail(error instanceof Error ? error.message : String(error));
@@ -303,7 +362,7 @@ const TOOLS: ToolDefinition[] = [
   {
     name: 'schedule_task',
     description:
-      'Поставить задачу в реальный планировщик бота (файл scheduled-jobs.json + тикер). Типы: reminder | generate_video. Обязательно для любых «завтра в 7:00 / через час». Без этого вызова обещание НЕ выполнится.',
+      'Поставить задачу в реальный планировщик бота (файл scheduled-jobs.json + тикер). Типы: reminder | generate_video. Для generate_video можно publish_to_vk=true — в срок сгенерирует И выложит во VK. Обязательно для любых «завтра в 7:00 / через час».',
     parameters: {
       type: 'object',
       properties: {
@@ -314,9 +373,13 @@ const TOOLS: ToolDefinition[] = [
             'Когда выполнить: ISO, или "2026-07-22 07:00" (МСК), или "завтра в 7:00".',
         },
         prompt: { type: 'string', description: 'Для generate_video — промпт ролика' },
-        caption: { type: 'string', description: 'Подпись к видео' },
+        caption: { type: 'string', description: 'Подпись / текст поста во VK' },
         message: { type: 'string', description: 'Для reminder — текст напоминания' },
         aspect_ratio: { type: 'string', enum: ['9:16', '16:9', '1:1'] },
+        publish_to_vk: {
+          type: 'boolean',
+          description: 'Для generate_video: true = после генерации опубликовать во VK',
+        },
       },
       required: ['type', 'run_at'],
     },
@@ -337,15 +400,24 @@ const TOOLS: ToolDefinition[] = [
         const caption = typeof args.caption === 'string' ? args.caption : undefined;
         const arRaw = typeof args.aspect_ratio === 'string' ? args.aspect_ratio : '9:16';
         const aspectRatio = arRaw === '16:9' || arRaw === '1:1' ? arRaw : '9:16';
+        const publishToVkFlag = args.publish_to_vk === true || args.publish_to_vk === 'true';
+        if (publishToVkFlag && !vkConfigured()) {
+          return fail(
+            'publish_to_vk запрошен, но VK не настроен: нужны VK_ACCESS_TOKEN и VK_GROUP_ID в .env.',
+          );
+        }
         const job = await addJob({
           type,
           runAt: when.toISOString(),
           prompt,
           caption,
           aspectRatio,
+          publishToVk: publishToVkFlag,
         });
         return ok(
-          `Запланировано видео id=${job.id.slice(0, 8)} на ${when.toISOString()} (UTC). МСК ≈ +3ч. Бот сам сгенерирует и пришлёт файл.`,
+          publishToVkFlag
+            ? `Запланировано видео+VK id=${job.id.slice(0, 8)} на ${when.toISOString()} (UTC). Бот сам сгенерирует, пришлёт в Telegram и выложит во VK.`
+            : `Запланировано видео id=${job.id.slice(0, 8)} на ${when.toISOString()} (UTC). МСК ≈ +3ч. Бот сам сгенерирует и пришлёт файл.`,
           { id: job.id, runAt: job.runAt },
         );
       }

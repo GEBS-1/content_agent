@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { RouterAIVideoClient } from '@prepromo/ai-core';
 import { getTelegramRuntime } from '../runtime.js';
+import { publishToVk } from './vk-publish.js';
 
 function videoClient(): RouterAIVideoClient {
   const apiKey = process.env.ROUTERAI_API_KEY?.trim();
@@ -42,14 +43,35 @@ export async function generateAndSendVideo(options: {
   prompt: string;
   caption?: string;
   aspectRatio?: '16:9' | '9:16' | '1:1';
-}): Promise<{ filePath: string; jobId: string }> {
+  /** After Telegram delivery, also wall.post to VK with caption as message. */
+  publishToVk?: boolean;
+}): Promise<{ filePath: string; jobId: string; vkPostId?: number; vkUrl?: string }> {
   const telegram = getTelegramRuntime();
   await telegram.sendMessage({
-    text: '🎬 Генерация видео запущена (обычно 1–5 мин)…',
+    text: options.publishToVk
+      ? '🎬 Генерация видео + публикация во ВКонтакте (обычно 1–5 мин)…'
+      : '🎬 Генерация видео запущена (обычно 1–5 мин)…',
     parseMode: undefined,
   });
   const made = await generateVideoFile(options);
   const caption = (options.caption ?? '').trim() || 'Видео готово';
   await telegram.sendVideo({ filePath: made.filePath, caption });
-  return made;
+
+  if (!options.publishToVk) return made;
+
+  try {
+    const vk = await publishToVk({ message: caption, videoPath: made.filePath });
+    await telegram.sendMessage({
+      text: `✅ Опубликовано во ВКонтакте: ${vk.url}`,
+      parseMode: undefined,
+    });
+    return { ...made, vkPostId: vk.postId, vkUrl: vk.url };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    await telegram.sendMessage({
+      text: `⚠️ Видео в Telegram готово, но публикация во VK не удалась: ${msg}`,
+      parseMode: undefined,
+    });
+    throw error;
+  }
 }

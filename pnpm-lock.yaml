@@ -183,6 +183,9 @@ importers:
       '@prepromo/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@prepromo/integrations':
+        specifier: workspace:*
+        version: link:../../packages/integrations
       '@prepromo/queue':
         specifier: workspace:*
         version: link:../../packages/queue

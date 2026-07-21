@@ -17,6 +17,8 @@ export interface ScheduledJob {
   caption?: string;
   message?: string;
   aspectRatio?: '16:9' | '9:16' | '1:1';
+  /** For generate_video: also publish to VK after generation. */
+  publishToVk?: boolean;
   error?: string;
   resultPath?: string;
 }

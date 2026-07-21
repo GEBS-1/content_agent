@@ -1,3 +1,8 @@
+import { audioMaxBytes, audioUploadPublicUrl, audioUploadToken, largeFileHelpMessage } from './audio-config.js';
+
+const URL_RE = /https?:\/\/[^\s<>"']+/i;
+const AUDIO_HINT = /\.(ogg|oga|opus|mp3|wav|m4a|aac|flac|webm)(\?|$)/i;
+
 export function isTranscriptionHelpText(text: string): boolean {
   const t = text.trim().toLowerCase();
   if (/^\/transcribe\b/.test(t)) return true;
@@ -18,11 +23,6 @@ export function transcriptionHelpMessage(): string {
     largeFileHelpMessage()
   );
 }
-
-import { audioMaxBytes, audioUploadPublicUrl, audioUploadToken, largeFileHelpMessage } from './audio-config.js';
-
-const URL_RE = /https?:\/\/[^\s<>"']+/i;
-const AUDIO_HINT = /\.(ogg|oga|opus|mp3|wav|m4a|aac|flac|webm)(\?|$)/i;
 
 export function extractAudioUrl(text: string): string | null {
   const m = text.match(URL_RE);
